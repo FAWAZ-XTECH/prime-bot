@@ -34,14 +34,14 @@ function isAnyOwner(sock, m, sender, config) {
 }
 
 function getBotId(sock, fallback) {
-  return digits(fallback || sock?.sessionBotId || sock?.__antibotBotId || sock?.user?.id || sock?.user?.lid);
+  return digits(fallback || sock?.sessionBotId || sock?.__antiwordBotId || sock?.user?.id || sock?.user?.lid);
 }
-function getFile(botId) { return path.join(DIR, `antibot_${botId}.json`); }
+function getFile(botId) { return path.join(DIR, `antiword_${botId}.json`); }
 function load(botId) {
   try { const f = getFile(botId); if (!fs.existsSync(f)) return {}; return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return {}; }
 }
 function save(botId, data) { fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(getFile(botId), JSON.stringify(data, null, 2)); }
-function getWarnFile(botId) { return path.join(DIR, `antibot_warn_${botId}.json`); }
+function getWarnFile(botId) { return path.join(DIR, `antiword_warn_${botId}.json`); }
 function loadWarn(botId) {
   try { if (!fs.existsSync(getWarnFile(botId))) return {}; return JSON.parse(fs.readFileSync(getWarnFile(botId), "utf8")); } catch { return {}; }
 }
@@ -63,31 +63,31 @@ async function getGroupInfo(sock, chat) {
   } catch { return { metadata: null, admins: new Set(), botAdmin: false }; }
 }
 
-// ===== DETECT OTHER BOTS =====
-function isBotMessage(m) {
-  if (!m) return false;
-  // 1. Baileys marks bot messages: ID starts with BAE5 / 3EB0
-  const id = m.key?.id || "";
-  if (id.startsWith("BAE5") || id.startsWith("3EB0")) return true;
-  // 2. Message context says it's from a bot
+function getText(m) {
   const msg = m.message || {};
-  const ctx = msg.extendedTextMessage?.contextInfo || msg.imageMessage?.contextInfo || msg.videoMessage?.contextInfo || {};
-  if (ctx.isBot) return true;
-  // 3. Bot message stub
-  if (m.messageStubType === 2) return true;
-  // 4. Sender JID has :lid with bot flag (WhatsApp bots)
-  if (m.key?.participant?.includes(":") && m.key?.participant?.includes("@lid")) return false; // normal LID user, not bot
-  return false;
+  return msg.conversation || msg.extendedTextMessage?.text || msg.imageMessage?.caption || msg.videoMessage?.caption || msg.documentMessage?.caption || msg.viewOnceMessage?.message?.imageMessage?.caption || msg.viewOnceMessage?.message?.videoMessage?.caption || msg.viewOnceMessageV2?.message?.imageMessage?.caption || msg.viewOnceMessageV2?.message?.videoMessage?.caption || "";
+}
+
+function findBadWord(text, words) {
+  const t = text.toLowerCase();
+  for (const w of words) {
+    const word = String(w).toLowerCase().trim();
+    if (!word) continue;
+    // Match whole word, not part of word - "ass" won't trigger "class"
+    const regex = new RegExp(`\\b${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
+    if (regex.test(t)) return word;
+  }
+  return null;
 }
 
 function attachEngine(sock, config) {
   if (config) {
-    sock.__antibotConfig = config;
+    sock.__antiwordConfig = config;
     const b = digits(config.botId || config.sessionNumber);
-    if (b) sock.__antibotBotId = b;
+    if (b) sock.__antiwordBotId = b;
   }
-  if (!sock || sock.__antibotAttached) return;
-  sock.__antibotAttached = true;
+  if (!sock || sock.__antiwordAttached) return;
+  sock.__antiwordAttached = true;
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     try {
@@ -98,7 +98,8 @@ function attachEngine(sock, config) {
           const from = m.key.remoteJid;
           if (!from || !from.endsWith("@g.us")) continue;
           if (m.key.fromMe) continue;
-          if (!isBotMessage(m)) continue;
+          const text = getText(m);
+          if (!text) continue;
 
           const sender = m.key.participant || m.key.remoteJid;
           const senderIds = getSenderIds(m, sender);
@@ -108,37 +109,38 @@ function attachEngine(sock, config) {
           const db = load(botId);
           const setting = db[from];
           if (!setting || !setting.enabled) continue;
+          if (!(setting.words || []).length) continue;
 
-          const cfg = sock.__antibotConfig || config || { mainOwner: [] };
+          const badWord = findBadWord(text, setting.words);
+          if (!badWord) continue;
+
+          const cfg = sock.__antiwordConfig || config || { mainOwner: [] };
           const { metadata, admins, botAdmin } = await getGroupInfo(sock, from);
           let isAdmin = false;
           for (const id of senderIds) if (admins.has(id)) isAdmin = true;
           if (isAdmin) continue;
           if (isPairedOwner(sock, senderIds) || isMainOwner(senderIds, cfg)) continue;
 
-          // Allowlist - allowed bot numbers
-          if ((setting.allowlist || []).includes(me)) continue;
-
           const offenderP = metadata?.participants?.find(p => { const pIds = getAllParticipantIds(p); for (const id of senderIds) if (pIds.has(id)) return true; return false; });
           const offenderJid = offenderP?.id || m.key.participant || (me + "@s.whatsapp.net");
           const mode = setting.mode || "delete";
 
           if (!botAdmin) {
-            const warnFile = path.join(DIR, `antibot_nobotadmin_${botId}.json`);
+            const warnFile = path.join(DIR, `antiword_nobotadmin_${botId}.json`);
             let last = 0; try { last = JSON.parse(fs.readFileSync(warnFile, "utf8")).last || 0; } catch {}
             if (Date.now() - last > 5 * 60 * 1000) {
               fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(warnFile, JSON.stringify({ last: Date.now() }));
-              await sock.sendMessage(from, { text: "⚠️ Antibot is ON but I am not admin, so I cannot delete bot messages. Make me admin." }).catch(()=>{});
+              await sock.sendMessage(from, { text: "⚠️ Antiword is ON but I am not admin, so I cannot delete messages. Make me admin." }).catch(()=>{});
             }
             continue;
           }
 
           let deleted = false;
-          try { await sock.sendMessage(from, { delete: m.key }); deleted = true; } catch (e) { console.log("[ANTIBOT] Delete failed:", e.message); }
+          try { await sock.sendMessage(from, { delete: m.key }); deleted = true; } catch (e) { console.log("[ANTIWORD] Delete failed:", e.message); }
           if (!deleted) continue;
 
           if (mode === "delete") {
-            await sock.sendMessage(from, { text: `🤖 @${me} Bots are not allowed here. Message deleted.`, mentions: [offenderJid] }).catch(()=>{});
+            await sock.sendMessage(from, { text: `🚫 @${me} Bad word detected! Message deleted.`, mentions: [offenderJid] }).catch(()=>{});
             continue;
           }
           if (mode === "warn") {
@@ -146,29 +148,29 @@ function attachEngine(sock, config) {
             warns[key] = (warns[key] || 0) + 1; const count = warns[key]; saveWarn(botId, warns);
             if (count >= 3) {
               delete warns[key]; saveWarn(botId, warns);
-              await sock.sendMessage(from, { text: `🤖 @${me} Reached 3 bot warnings. Removing bot.`, mentions: [offenderJid] }).catch(()=>{});
+              await sock.sendMessage(from, { text: `🚫 @${me} Reached 3 bad-word warnings. Removing.`, mentions: [offenderJid] }).catch(()=>{});
               try { await sock.groupParticipantsUpdate(from, [offenderJid], "remove"); } catch {}
             } else {
-              await sock.sendMessage(from, { text: `⚠️ @${me} Bots not allowed. Warning ${count}/3.`, mentions: [offenderJid] }).catch(()=>{});
+              await sock.sendMessage(from, { text: `⚠️ @${me} Bad word! Warning ${count}/3.`, mentions: [offenderJid] }).catch(()=>{});
             }
             continue;
           }
           if (mode === "kick") {
-            await sock.sendMessage(from, { text: `🤖 @${me} Bots not allowed. Bot removed.`, mentions: [offenderJid] }).catch(()=>{});
+            await sock.sendMessage(from, { text: `🚫 @${me} Bad word! You have been removed.`, mentions: [offenderJid] }).catch(()=>{});
             try { await sock.groupParticipantsUpdate(from, [offenderJid], "remove"); } catch {}
             continue;
           }
-        } catch (e) { console.log("[ANTIBOT ERROR]", e.message); }
+        } catch (e) { console.log("[ANTIWORD ERROR]", e.message); }
       }
     } catch {}
   });
-  console.log(`✅ ANTIBOT ENGINE ATTACHED for ${getBotId(sock)}`);
+  console.log(`✅ ANTIWORD ENGINE ATTACHED for ${getBotId(sock)}`);
 }
 
 module.exports = {
-  name: "antibot",
-  aliases: ["ab", "antibots", "nobots"],
-  desc: "Anti bot - delete / warn / kick other bots",
+  name: "antiword",
+  aliases: ["aw", "badword", "antibadword"],
+  desc: "Anti bad word - delete / warn / kick + custom word list",
   category: "Group",
   ownerOnly: false,
   attachEngine,
@@ -189,32 +191,36 @@ module.exports = {
     const botId = getBotId(sock, number || config?.botId || config?.sessionNumber);
     if (!botId) return reply("❌ Bot not ready yet, try again in 5 seconds.");
     const db = load(botId);
-    if (!db[chat]) db[chat] = { enabled: false, mode: "delete", allowlist: [] };
-    if (!Array.isArray(db[chat].allowlist)) db[chat].allowlist = [];
+    if (!db[chat]) db[chat] = { enabled: false, mode: "delete", words: [] };
+    if (!Array.isArray(db[chat].words)) db[chat].words = [];
     const action = (args[0] || "status").toLowerCase();
-    const mode = (args[1] || "").toLowerCase();
+    const rest = args.slice(1).join(" ").toLowerCase().trim();
 
     if (action === "on") {
-      if (!["delete", "warn", "kick"].includes(mode)) return reply(`🤖 *ANTIBOT*\nChoose a mode:\n.antibot on delete\n.antibot on warn\n.antibot on kick\nBot Admin: ${botAdmin ? "YES ✅" : "NO ❌"}`);
+      const mode = (args[1] || "").toLowerCase();
+      if (!["delete", "warn", "kick"].includes(mode)) return reply(`🚫 *ANTIWORD*\nChoose a mode:\n.antiword on delete\n.antiword on warn\n.antiword on kick\nBot Admin: ${botAdmin ? "YES ✅" : "NO ❌"}`);
       db[chat].enabled = true; db[chat].mode = mode; save(botId, db);
-      return reply(`🤖 *ANTIBOT ON*\nMode: ${mode.toUpperCase()}\nBot Admin: ${botAdmin ? "YES ✅" : "NO ❌ - Make bot admin"}\nAdmins exempt ✅`);
+      return reply(`🚫 *ANTIWORD ON*\nMode: ${mode.toUpperCase()}\nWords: ${db[chat].words.length ? db[chat].words.join(", ") : "none - add with .antiword add <word>"}\nBot Admin: ${botAdmin ? "YES ✅" : "NO ❌"}`);
     }
-    if (action === "off") { db[chat].enabled = false; save(botId, db); return reply("❌ Antibot disabled."); }
-    if (action === "allow") {
-      const num = String(args[1] || "").replace(/[^0-9]/g, "");
-      if (!num) return reply("❌ Usage: .antibot allow 92300xxxxxxx");
-      if (db[chat].allowlist.includes(num)) return reply(`⚠️ ${num} already allowed.`);
-      db[chat].allowlist.push(num); save(botId, db); return reply(`✅ Allowed bot: ${num}`);
+    if (action === "off") { db[chat].enabled = false; save(botId, db); return reply("❌ Antiword disabled."); }
+    if (action === "add") {
+      if (!rest) return reply("❌ Usage: .antiword add fuck\n.antiword add fuck, bitch, idiot");
+      const newWords = rest.split(",").map(w => w.trim()).filter(Boolean);
+      for (const w of newWords) if (!db[chat].words.includes(w)) db[chat].words.push(w);
+      save(botId, db);
+      return reply(`✅ Added: ${newWords.join(", ")}\nTotal words: ${db[chat].words.length}`);
     }
-    if (action === "unallow") {
-      const num = String(args[1] || "").replace(/[^0-9]/g, "");
-      db[chat].allowlist = db[chat].allowlist.filter(w => w !== num); save(botId, db); return reply(`❌ Removed from allowlist: ${num}`);
+    if (action === "remove" || action === "del" || action === "delete") {
+      if (!rest) return reply("❌ Usage: .antiword remove fuck");
+      db[chat].words = db[chat].words.filter(w => w !== rest); save(botId, db);
+      return reply(`❌ Removed: ${rest}`);
     }
-    if (action === "allowlist") {
-      const list = db[chat].allowlist;
-      if (!list.length) return reply("📋 Allowlist empty.\nUse: .antibot allow 92300xxxxxxx");
-      return reply(`📋 *ANTIBOT ALLOWLIST*\n\n${list.map((w, i) => `${i + 1}. ${w}`).join("\n")}`);
+    if (action === "list" || action === "words") {
+      const list = db[chat].words;
+      if (!list.length) return reply("📋 No bad words set.\nUse: .antiword add fuck, bitch");
+      return reply(`📋 *BAD WORDS (${list.length})*\n\n${list.map((w, i) => `${i + 1}. ${w}`).join("\n")}`);
     }
+    if (action === "clear") { db[chat].words = []; save(botId, db); return reply("✅ Cleared all bad words."); }
     if (action === "reset") {
       const warns = loadWarn(botId); let cleared = 0;
       for (const k of Object.keys(warns)) { if (k.startsWith(chat + "_")) { delete warns[k]; cleared++; } }
@@ -222,8 +228,8 @@ module.exports = {
     }
     if (action === "status") {
       const s = db[chat] || {};
-      return reply(`🤖 *ANTIBOT*\nStatus: ${s.enabled ? "✅ ON" : "❌ OFF"}\nMode: ${(s.mode || "not selected").toUpperCase()}\nBot Admin: ${botAdmin ? "YES ✅" : "NO ❌"}\nAllowlist: ${(s.allowlist || []).length ? s.allowlist.join(", ") : "none"}\n\n.antibot on delete / warn / kick\n.antibot off\n.antibot allow 92300xxxxxxx\n.antibot reset`);
+      return reply(`🚫 *ANTIWORD*\nStatus: ${s.enabled ? "✅ ON" : "❌ OFF"}\nMode: ${(s.mode || "not selected").toUpperCase()}\nBot Admin: ${botAdmin ? "YES ✅" : "NO ❌"}\nWords: ${(s.words || []).length ? s.words.join(", ") : "none"}\n\n.antiword on delete / warn / kick\n.antiword add fuck, bitch\n.antiword list\n.antiword remove fuck\n.antiword off`);
     }
-    return reply("❌ Use: .antibot on delete / warn / kick, off, status, allow, reset");
+    return reply("❌ Use: .antiword on delete / warn / kick, add, list, remove, off, status");
   }
 };
