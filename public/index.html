@@ -2,149 +2,162 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>PRIME MD - Pairing</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>PRIME MD - Royal Prime Bot</title>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;800;900&family=Cinzel:wght@700;900&family=JetBrains+Mono:wght@700;800&display=swap" rel="stylesheet">
 <style>
-    * { margin:0; padding:0; box-sizing:border-box; font-family: 'Segoe UI', Arial, sans-serif; }
-  body { background:#0a0a0a; color:#fff; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px; }
-  .card { background:#111; border:1px solid #00ff99; border-radius:20px; padding:30px 25px; width:100%; max-width:420px; text-align:center; box-shadow:0 0 30px rgba(0,255,153,0.15); }
-  .logo { font-size:42px; margin-bottom:5px; }
-  h1 { font-size:28px; letter-spacing:2px; color:#00ff99; }
-  .sub { color:#aaa; font-size:13px; margin:8px 0 20px; }
-  .badge { display:inline-block; background:#00ff99; color:#000; font-weight:700; font-size:11px; padding:5px 12px; border-radius:20px; margin-bottom:15px; }
-  input { width:100%; background:#1a1a1a; border:1px solid #333; color:#fff; padding:15px; border-radius:12px; font-size:16px; outline:none; text-align:center; letter-spacing:1px; }
-  input:focus { border-color:#00ff99; }
-  button { width:100%; background:#00ff99; color:#000; border:none; padding:15px; border-radius:12px; font-size:16px; font-weight:800; cursor:pointer; margin-top:15px; }
-  button:disabled { opacity:0.5; cursor:not-allowed; }
-  .code-box { display:none; margin-top:20px; background:#001a0f; border:2px dashed #00ff99; border-radius:12px; padding:20px; }
-  .code-box.show { display:block; }
-  .code { font-size:34px; font-weight:900; letter-spacing:5px; color:#00ff99; }
-  .copy-btn { background:#222; color:#00ff99; border:1px solid #00ff99; margin-top:12px; font-size:13px; padding:10px; }
-  .error { display:none; margin-top:15px; background:#2a0a0a; border:1px solid #ff4444; color:#ff8888; padding:12px; border-radius:10px; font-size:13px; }
-  .error.show { display:block; }
-  .steps { text-align:left; margin-top:22px; background:#1a1a1a; padding:15px; border-radius:12px; font-size:13px; line-height:1.8; color:#ccc; }
-  .steps b { color:#fff; }
-  .status { margin-top:15px; font-size:13px; color:#00ff99; }
-  .sessions { margin-top:20px; text-align:left; }
-  .session { background:#1a1a1a; padding:10px 12px; border-radius:10px; margin-bottom:8px; display:flex; justify-content:space-between; font-size:13px; }
-  .online { color:#00ff99; font-weight:700; }
-  .offline { color:#ffaa00; font-weight:700; }
-  footer { margin-top:20px; font-size:11px; color:#666; }
+*{box-sizing:border-box;margin:0;padding:0;font-family:'Outfit',sans-serif;-webkit-tap-highlight-color:transparent}
+:root{--gold:#FFD700;--gold2:#FFB800;--purple:#7C3AED;--emerald:#00D68F}
+body{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;color:#fff;overflow-x:hidden;background:#0A0618}
+#bgVideo{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;pointer-events:none}
+#bgOverlay{position:fixed;inset:0;z-index:1;background:linear-gradient(180deg,rgba(10,6,24,.55),rgba(10,6,24,.85));pointer-events:none}
+#bgOverlay::after{content:'';position:absolute;inset:0;background:radial-gradient(circle at 50% 25%,transparent 0%,rgba(10,6,24,.88) 100%)}
+.spark{position:fixed;width:4px;height:4px;background:#FFD700;border-radius:50%;z-index:2;pointer-events:none;box-shadow:0 0 10px #FFD700;animation:twinkle 2s infinite alternate}
+@keyframes twinkle{from{opacity:.2;transform:scale(.6)}to{opacity:1;transform:scale(1.3)}}
+/* LOADER */
+#loader{position:fixed;inset:0;z-index:100;background:#0A0618;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden;transition:opacity .6s,visibility .6s}
+#loader.hide{opacity:0;visibility:hidden}
+#loaderVideo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.32;pointer-events:none}
+#loaderContent{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;padding:20px;text-align:center}
+.crownRing{width:128px;height:128px;border-radius:50%;border:3px solid rgba(255,215,0,.3);border-top-color:#FFD700;border-right-color:#7C3AED;display:grid;place-items:center;animation:spin 1.2s linear infinite;background:rgba(0,0,0,.5);box-shadow:0 0 40px rgba(255,215,0,.35)}
+.crownRing b{font-size:52px;animation:spin 1.2s linear infinite reverse}
+@keyframes spin{to{transform:rotate(360deg)}}
+.loaderTitle{font-family:'Cinzel',serif;font-size:38px;font-weight:900;letter-spacing:3px;line-height:1;margin-top:18px}
+.loaderTitle span{background:linear-gradient(90deg,#FFD700,#FFB800,#7C3AED,#00D68F,#FFD700);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-size:200% auto;animation:grad 2s linear infinite}
+@keyframes grad{to{background-position:200% center}}
+.loaderSub{color:#FFF8E1;font-size:13px;margin-top:10px;font-weight:600;line-height:1.6;text-shadow:0 2px 10px #000}
+.loaderSub b{color:#FFD700}
+.progressWrap{width:min(340px,86%);margin-top:22px}
+.progressTop{display:flex;justify-content:space-between;font-size:13px;font-weight:800;margin-bottom:8px}
+#pct{color:#FFD700;font-family:'JetBrains Mono',monospace;font-size:20px}
+.progressBar{height:16px;background:rgba(255,255,255,.12);border:1px solid rgba(255,215,0,.4);border-radius:100px;overflow:hidden}
+.progressFill{height:100%;width:0%;background:linear-gradient(90deg,#FFB800,#FFD700,#7C3AED,#00D68F);background-size:200% auto;border-radius:100px;animation:grad 1s linear infinite;transition:width .15s}
+.loaderFooter{margin-top:16px;font-size:10px;letter-spacing:2.5px;color:#D4C88A;font-weight:800}
+/* MAIN */
+#main{position:relative;z-index:3;width:100%;max-width:452px;opacity:0;transform:translateY(18px) scale(.98);transition:.55s}
+#main.show{opacity:1;transform:translateY(0) scale(1)}
+.card{position:relative;background:rgba(14,9,30,.86);backdrop-filter:blur(14px);border:1px solid rgba(255,215,0,.35);border-radius:32px;padding:22px 20px 18px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.7),0 0 60px rgba(124,58,237,.25);overflow:hidden}
+.card::before{content:'';position:absolute;top:0;left:0;right:0;height:3px;background:linear-gradient(90deg,#FFD700,#7C3AED,#00D68F,#FFD700);background-size:200% auto;animation:grad 3s linear infinite}
+.topRow{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.pill{display:inline-flex;align-items:center;gap:6px;background:rgba(0,214,143,.14);border:1px solid rgba(0,214,143,.5);color:#7CFFD0;font-size:10px;font-weight:800;letter-spacing:1px;padding:7px 11px;border-radius:100px}
+.pill i{width:7px;height:7px;background:#00D68F;border-radius:50%;animation:pulse 1.5s infinite}
+@keyframes pulse{70%{box-shadow:0 0 0 7px rgba(0,214,143,0)}100%{box-shadow:0 0 0 0 rgba(0,214,143,0)}}
+.ver{font-size:10px;font-weight:800;letter-spacing:1.5px;color:#FFD700;background:rgba(255,215,0,.08);padding:7px 10px;border-radius:100px;border:1px solid rgba(255,215,0,.3)}
+.logoImg{width:108px;height:108px;border-radius:30px;object-fit:cover;margin:6px auto 10px;display:block;border:3px solid #FFD700;box-shadow:0 0 35px rgba(255,215,0,.6),0 0 35px rgba(124,58,237,.4);animation:float 3s ease-in-out infinite}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+h1{font-family:'Cinzel',serif;font-size:34px;font-weight:900;letter-spacing:2px;line-height:1}
+h1 span{background:linear-gradient(90deg,#FFD700,#7C3AED,#00D68F);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-size:200% auto;animation:grad 3s linear infinite}
+.tagline{font-size:13px;color:#EDE6C8;margin:8px 0 16px;line-height:1.6;font-weight:500}
+.tagline b{color:#FFD700;background:rgba(255,215,0,.12);padding:2px 8px;border-radius:100px}
+.stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:16px}
+.stat{background:rgba(255,215,0,.06);border:1px solid rgba(255,215,0,.18);border-radius:16px;padding:11px 6px}
+.stat b{display:block;font-size:15px;color:#FFD700}
+.stat small{font-size:10px;color:#C9BE8A;font-weight:700}
+.inputBox{text-align:left}
+.inputBox label{font-size:11px;font-weight:800;letter-spacing:1px;margin-left:4px;color:#FFEFA0}
+.inputRow{display:flex;gap:8px;margin-top:7px}
+.flag{background:#1A1400;border:1px solid #4A3E00;border-radius:16px;padding:0 14px;display:flex;align-items:center;font-size:20px}
+input{flex:1;width:100%;padding:16px 14px;border-radius:16px;border:2px solid #3A3200;background:rgba(0,0,0,.55);color:#fff;font-size:17px;outline:none;font-weight:700}
+input:focus{border-color:#FFD700;box-shadow:0 0 0 3px rgba(255,215,0,.18)}
+.hint{font-size:11px;color:#C9BE8A;margin:7px 0 0 4px;font-weight:600}
+button{width:100%;margin-top:16px;padding:17px;border:none;border-radius:18px;cursor:pointer;background:linear-gradient(90deg,#FFB800,#FFD700,#7C3AED);background-size:200% auto;color:#000;font-weight:900;font-size:16px;box-shadow:0 12px 28px rgba(255,215,0,.4);transition:.2s}
+button:hover{background-position:200% center}
+button:active{transform:scale(.97)}
+button:disabled{opacity:.7}
+#msg{margin-top:12px;min-height:18px;font-size:13px;font-weight:700}
+.status{color:#7CFFD0}.error{color:#FF7A7A;animation:shake .3s}
+@keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+.code{margin-top:16px;display:none;background:linear-gradient(180deg,#1A1400,#0A1A2E);border:2px dashed #FFD700;border-radius:22px;padding:18px 14px 14px;animation:pop .4s}
+@keyframes pop{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:scale(1)}}
+.code small{font-size:10px;letter-spacing:2px;color:#FFEFA0;font-weight:800}
+.code b{display:block;font-family:'JetBrains Mono',monospace;font-size:42px;letter-spacing:10px;color:#FFD700;margin:8px 0 2px;text-shadow:0 0 22px rgba(255,215,0,.7)}
+.timer{font-size:12px;color:#FFB800;font-weight:800}
+.copyBtn{margin-top:12px;background:#fff;color:#000;padding:13px;font-size:14px;box-shadow:none}
+.waBtn{background:#25D366;color:#fff;margin-top:10px;box-shadow:0 10px 22px rgba(37,211,102,.35)}
+.successBox{display:none;margin-top:14px;background:#002A1A;border:2px solid #00D68F;border-radius:16px;padding:14px;font-size:14px;font-weight:800;color:#7CFFD0;animation:pop .4s}
+.stepProgress{display:flex;justify-content:space-between;margin:18px 0 0;position:relative}
+.stepProgress::before{content:'';position:absolute;top:13px;left:12%;right:12%;height:3px;background:#3A3200;z-index:0}
+.stepProgress .sp{position:relative;z-index:1;text-align:center;flex:1}
+.stepProgress .sp i{width:27px;height:27px;border-radius:50%;background:#2A2400;color:#FFD700;font-style:normal;font-weight:800;font-size:13px;display:flex;align-items:center;justify-content:center;margin:0 auto 4px;border:2px solid #4A3E00}
+.stepProgress .sp.active i{background:linear-gradient(135deg,#FFD700,#7C3AED);color:#fff;border-color:transparent}
+.stepProgress .sp small{font-size:9px;font-weight:800;color:#999}.stepProgress .sp.active small{color:#FFD700}
+.steps{margin-top:14px;background:rgba(255,215,0,.05);border:1px solid rgba(255,215,0,.15);border-radius:20px;padding:14px;text-align:left}
+.steps h3{font-size:13px;margin-bottom:10px;color:#FFD700}
+.step{display:flex;gap:10px;align-items:flex-start;font-size:13px;color:#EDE6C8;line-height:1.5;margin-bottom:9px;font-weight:500}.step:last-child{margin-bottom:0}
+.num{width:23px;height:23px;min-width:23px;border-radius:50%;background:linear-gradient(135deg,#FFD700,#7C3AED);color:#fff;font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center}
+.step b{color:#fff}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.actions button{background:#1A1400;color:#FFD700;border:1px solid #4A3E00;box-shadow:none;padding:11px;font-size:12px;margin:0}
+.actions button.on{background:linear-gradient(90deg,#FFD700,#7C3AED);color:#fff;border-color:transparent}
+.footer{margin-top:14px;font-size:11px;color:#A99F6A}.footer b{color:#FFD700}
+.chips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:12px}
+.chips span{font-size:10px;font-weight:800;background:rgba(255,215,0,.08);border:1px solid rgba(255,215,0,.2);padding:6px 10px;border-radius:100px;color:#FFEFA0}
+.confetti{position:fixed;top:-10px;z-index:200;pointer-events:none;animation:confFall linear forwards}
+@keyframes confFall{to{transform:translateY(110vh) rotate(720deg)}}
 </style>
 </head>
 <body>
-<div class="card">
-  <div class="logo">⚡</div>
-  <h1>PRIME MD</h1>
-  <p class="sub">Multi-Device WhatsApp Bot<br>Pairing Code Only - No QR</p>
-  <div class="badge">👑 MAIN OWNER: 923092204205</div>
+<video id="bgVideo" autoplay muted loop playsinline preload="auto" src="https://files.catbox.moe/2trg1n.mp4"></video>
+<div id="bgOverlay"></div>
 
-  <input id="number" type="tel" placeholder="Enter number e.g. 923092204205" maxlength="15" />
-  <button id="pairBtn" onclick="getCode()">GET PAIRING CODE</button>
-
-  <div id="error" class="error"></div>
-
-  <div id="codeBox" class="code-box">
-    <div style="font-size:12px;color:#aaa;">YOUR PAIRING CODE</div>
-    <div class="code" id="code">--------</div>
-    <div style="font-size:12px;color:#aaa;margin-top:5px;">Enter this in WhatsApp within 60 seconds</div>
-    <button class="copy-btn" onclick="copyCode()">📋 COPY CODE</button>
+<div id="loader">
+  <video id="loaderVideo" autoplay muted loop playsinline preload="auto" src="https://files.catbox.moe/2trg1n.mp4"></video>
+  <div id="loaderContent">
+    <div class="crownRing"><b>👑</b></div>
+    <div class="loaderTitle">PRIME <span>MD</span></div>
+    <p class="loaderSub">👑 Entering the Prime Kingdom...<br><b>Your royal bot is waking up.</b> ✨</p>
+    <div class="progressWrap"><div class="progressTop"><span id="loadText">Polishing crown...</span><span id="pct">0%</span></div><div class="progressBar"><div class="progressFill" id="fill"></div></div></div>
+    <div class="loaderFooter">PRIME MD • ROYAL EDITION • V1</div>
   </div>
-
-  <div id="status" class="status"></div>
-
-  <div class="steps">
-    <b>📱 HOW TO LINK:</b><br>
-        1. Click <b>GET PAIRING CODE</b><br>
-        2. Open WhatsApp > <b>Linked Devices</b><br>
-        3. Tap <b>Link a Device</b><br>
-        4. Tap <b>Link with phone number instead</b><br>
-        5. Enter code above<br>
-        6. Done ✅ Bot is online
-    <br><br>
-    <b>👑 RULE:</b><br>
-    Whoever links = Owner of <b>HIS</b> session.<br>
-    Main Owner <b>923092204205</b> controls full bot.<br>
-    User 1 offline ≠ User 2 offline.
-  </div>
-
-  <div class="sessions">
-    <div style="font-size:13px;font-weight:700;margin-bottom:8px;">🟢 ACTIVE SESSIONS</div>
-    <div id="sessionsList">Loading...</div>
-  </div>
-
-  <footer>PRIME MD — POWERED BY PRIME MD<br>Pairing Code Only • No QR Scan</footer>
 </div>
 
+<div id="main"><div class="card">
+  <div class="topRow"><span class="pill"><i></i> PRIME ACTIVE • ONLINE</span><span class="ver">V1 • PRIME</span></div>
+  <img class="logoImg" src="prime-logo.png" alt="PRIME MD" onerror="this.style.display='none'">
+  <h1>PRIME <span>MD</span></h1>
+  <p class="tagline">The Royal WhatsApp Bot.<br><b>No coding needed</b> — pair in 30 seconds, rule like a King.</p>
+  <div class="stats"><div class="stat"><b id="clock">--:--</b><small>⏰ TIME</small></div><div class="stat"><b>👑 ROYAL</b><small>RANK</small></div><div class="stat"><b id="visitors">6,481</b><small>👥 USERS</small></div></div>
+  <div class="inputBox"><label>WHATSAPP NUMBER</label><div class="inputRow"><div class="flag">🌍</div><input id="number" type="tel" inputmode="numeric" placeholder="234 807 156 915" /></div><div class="hint">Example: 234807156915 — with country code, no +, no spaces</div></div>
+  <button id="btn" onclick="getCode()">👑 GET PRIME CODE</button><div id="msg"></div>
+  <div class="code" id="codeBox"><small>👑 YOUR PRIME CODE</small><b id="codeText">--------</b><div class="timer">⏳ Expires in <b id="timer">60</b> seconds</div><button class="copyBtn" onclick="copyCode()">📋 COPY CODE</button><button class="waBtn" onclick="openWhatsApp()">💬 OPEN WHATSAPP →</button></div>
+  <div class="successBox" id="successBox">👑 PRIME ACTIVATED! Your bot is ONLINE ✅<br><span style="font-size:12px;color:#B9FFE8;font-weight:600">Go to WhatsApp → You are now the King</span></div>
+  <div class="stepProgress"><div class="sp active" id="sp1"><i>1</i><small>NUMBER</small></div><div class="sp" id="sp2"><i>2</i><small>CODE</small></div><div class="sp" id="sp3"><i>3</i><small>LINK</small></div><div class="sp" id="sp4"><i>4</i><small>ONLINE</small></div></div>
+  <div class="steps"><h3>📱 How to link in 4 steps:</h3><div class="step"><div class="num">1</div><div>Open <b>WhatsApp</b> on your phone</div></div><div class="step"><div class="num">2</div><div>Go to <b>Settings → Linked Devices → Link a Device</b></div></div><div class="step"><div class="num">3</div><div>Tap <b>Link with phone number instead</b></div></div><div class="step"><div class="num">4</div><div>Enter the <b>8-digit code</b> above — Done! ✅</div></div></div>
+  <div class="chips"><span>👑 PRIME POWER</span><span>🤖 AI + GAMES</span><span>🎵 MUSIC</span><span>🛡️ ANTI-LINK</span><span>💎 VIP BOT</span></div>
+  <div class="actions"><button id="videoBtn" class="on" onclick="toggleVideo()">🎬 VIDEO: ON</button><button onclick="replayLoader()">👑 REPLAY PRIME</button></div>
+  <div class="footer">PRIME MD • <b>V1 Royal Edition</b> • Your session is private</div>
+</div></div>
 <script>
-let currentCode = "";
-async function getCode() {
-  const num = document.getElementById("number").value.replace(/[^0-9]/g, "");
-  const btn = document.getElementById("pairBtn");
-  const err = document.getElementById("error");
-  const codeBox = document.getElementById("codeBox");
-  err.classList.remove("show");
-  codeBox.classList.remove("show");
-
-  if (!num || num.length < 10) {
-    err.textContent = "Enter valid number with country code. Example: 923092204205";
-    err.classList.add("show");
-    return;
-  }
-  btn.disabled = true;
-  btn.textContent = "GENERATING...";
-  document.getElementById("status").textContent = "";
-
-  try {
-    const res = await fetch("/api/pair", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ number: num })
-    });
-    const data = await res.json();
-    if (!data.success) throw new Error(data.error || "Failed");
-    if (data.paired) {
-      document.getElementById("status").textContent = "✅ Already paired & online!";
-    } else {
-      currentCode = data.pairingCode;
-      document.getElementById("code").textContent = currentCode;
-      codeBox.classList.add("show");
-      document.getElementById("status").textContent = "⏳ Waiting for pairing... Enter code in WhatsApp";
-    }
-    loadSessions();
-  } catch (e) {
-    err.textContent = e.message;
-    err.classList.add("show");
-  }
-  btn.disabled = false;
-  btn.textContent = "GET PAIRING CODE";
+let videoOn=true;
+function toggleVideo(){ videoOn=!videoOn; const v=document.getElementById('bgVideo'); if(videoOn){ v.style.display='block'; v.play().catch(()=>{}); document.getElementById('videoBtn').innerText='🎬 VIDEO: ON'; } else{ v.style.display='none'; v.pause(); document.getElementById('videoBtn').innerText='🎬 VIDEO: OFF'; } document.getElementById('videoBtn').classList.toggle('on',videoOn); }
+function fireConfetti(){ for(let i=0;i<60;i++){ let c=document.createElement('div'); c.className='confetti'; c.innerText=['👑','✨','💎','💛','⭐','🎉'][Math.floor(Math.random()*6)]; c.style.left=Math.random()*100+'%'; c.style.fontSize=(14+Math.random()*16)+'px'; c.style.animationDuration=(2+Math.random()*2)+'s'; document.body.appendChild(c); setTimeout(()=>c.remove(),4000); } try{ navigator.vibrate([100,50,100]); }catch{} }
+setInterval(()=>{ const d=new Date(); document.getElementById('clock').innerText=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); },1000);
+function replayLoader(){ document.getElementById('loader').classList.remove('hide'); document.getElementById('main').classList.remove('show'); p=0; }
+function openWhatsApp(){ window.open('https://wa.me/','_blank'); }
+let p=0; const fill=document.getElementById('fill'),pct=document.getElementById('pct'),loadText=document.getElementById('loadText');
+const texts={0:'Polishing crown...',20:'Entering palace 👑',40:'Loading royal power 💎',60:'Charging Prime ⚡',80:'Almost King 👑',95:'PRIME ACTIVATED...!'};
+function startLoader(){ clearInterval(window._li); window._li=setInterval(()=>{ p+=Math.floor(Math.random()*3)+1; if(p>100)p=100; fill.style.width=p+'%'; pct.innerText=p+'%'; let t='Polishing crown...'; for(let k in texts){ if(p>=k) t=texts[k]; } loadText.innerText=t; if(p>=100){ clearInterval(window._li); try{ navigator.vibrate(200);}catch{} setTimeout(()=>{ document.getElementById('loader').classList.add('hide'); document.getElementById('main').classList.add('show'); },500); } },38); } startLoader();
+let currentCode='',countdownInt=null,checkInt=null;
+function copyCode(){ if(!currentCode)return; navigator.clipboard.writeText(currentCode).then(()=>{const b=document.querySelector('.copyBtn');b.innerText='✅ COPIED!';setTimeout(()=>b.innerText='📋 COPY CODE',1500);}); }
+function startTimer(){ let sec=60; document.getElementById('timer').innerText=sec; clearInterval(countdownInt); countdownInt=setInterval(()=>{ sec--; document.getElementById('timer').innerText=sec; if(sec<=0){clearInterval(countdownInt); document.getElementById('msg').innerHTML='<div class="error">Code expired. Tap GET PRIME CODE again.</div>';} },1000); }
+function setStep(n){ for(let i=1;i<=4;i++) document.getElementById('sp'+i).classList.toggle('active',i<=n); }
+async function getCode(){
+  const input=document.getElementById('number'); let number=input.value.trim().replace(/\D/g,'');
+  const btn=document.getElementById('btn'),msg=document.getElementById('msg'),codeBox=document.getElementById('codeBox');
+  document.getElementById('successBox').style.display='none';
+  if(!number||number.length<10){ msg.innerHTML='<div class="error">❌ Enter number with country code - e.g 234807156915</div>'; input.focus(); return; }
+  btn.disabled=true; btn.innerText='⏳ CROWNING...'; msg.innerHTML='<div class="status">🔄 Generating your PRIME code...</div>'; setStep(1);
+  try{
+    const res=await fetch('/api/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({number})});
+    const data=await res.json();
+    if(data.success&&data.pairingCode){ currentCode=data.pairingCode; codeBox.style.display='block'; document.getElementById('codeText').innerText=data.pairingCode; msg.innerHTML='<div class="status">✅ Code ready! Copy it & paste in WhatsApp</div>'; startTimer(); setStep(2); clearInterval(checkInt);
+      checkInt=setInterval(async()=>{ try{ const s=await fetch('/api/status/'+number).then(r=>r.json()); if(s.session&&s.session.status==='online'){ document.getElementById('successBox').style.display='block'; msg.innerHTML='<div class="status">👑 PRIME ACTIVATED!</div>'; setStep(4); fireConfetti(); clearInterval(checkInt); clearInterval(countdownInt);} }catch{} },4000);
+    } else if(data.paired||data.status==='online'){ msg.innerHTML='<div class="status">✅ Already ONLINE!</div>'; document.getElementById('successBox').style.display='block'; setStep(4); fireConfetti();
+    } else { msg.innerHTML='<div class="error">❌ '+(data.error||'Try again in 5 seconds')+'</div>'; }
+  }catch(e){ msg.innerHTML='<div class="error">❌ Server error, try again</div>'; }
+  btn.disabled=false; btn.innerText='👑 GET PRIME CODE';
 }
-
-function copyCode() {
-  if (!currentCode) return;
-  navigator.clipboard.writeText(currentCode);
-  alert("Code copied: " + currentCode);
-}
-
-async function loadSessions() {
-  try {
-    const res = await fetch("/api/sessions");
-    const data = await res.json();
-    const list = document.getElementById("sessionsList");
-    if (!data.sessions || data.sessions.length === 0) {
-      list.innerHTML = "<div style='color:#888;font-size:12px;'>No sessions yet. Link your first number above.</div>";
-      return;
-    }
-    list.innerHTML = data.sessions.map(s => `
-      <div class="session">
-        <span>📱 ${s.number}</span>
-        <span class="${s.connected ? 'online' : 'offline'}">${s.connected ? '● ONLINE' : '○ ' + s.status.toUpperCase()}</span>
-      </div>
-    `).join("");
-  } catch {}
-}
-loadSessions();
-setInterval(loadSessions, 5000);
+for(let i=0;i<16;i++){let s=document.createElement('div');s.className='spark';s.style.left=Math.random()*100+'%';s.style.top=Math.random()*100+'%';s.style.animationDelay=(Math.random()*2)+'s';document.body.appendChild(s)}
 </script>
 </body>
-  </html>
+</html>
