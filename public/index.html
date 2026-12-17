@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PRIME MD - Pairing</title>
+<style>
+    * { margin:0; padding:0; box-sizing:border-box; font-family: 'Segoe UI', Arial, sans-serif; }
+  body { background:#0a0a0a; color:#fff; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px; }
+  .card { background:#111; border:1px solid #00ff99; border-radius:20px; padding:30px 25px; width:100%; max-width:420px; text-align:center; box-shadow:0 0 30px rgba(0,255,153,0.15); }
+  .logo { font-size:42px; margin-bottom:5px; }
+  h1 { font-size:28px; letter-spacing:2px; color:#00ff99; }
+  .sub { color:#aaa; font-size:13px; margin:8px 0 20px; }
+  .badge { display:inline-block; background:#00ff99; color:#000; font-weight:700; font-size:11px; padding:5px 12px; border-radius:20px; margin-bottom:15px; }
+  input { width:100%; background:#1a1a1a; border:1px solid #333; color:#fff; padding:15px; border-radius:12px; font-size:16px; outline:none; text-align:center; letter-spacing:1px; }
+  input:focus { border-color:#00ff99; }
+  button { width:100%; background:#00ff99; color:#000; border:none; padding:15px; border-radius:12px; font-size:16px; font-weight:800; cursor:pointer; margin-top:15px; }
+  button:disabled { opacity:0.5; cursor:not-allowed; }
+  .code-box { display:none; margin-top:20px; background:#001a0f; border:2px dashed #00ff99; border-radius:12px; padding:20px; }
+  .code-box.show { display:block; }
+  .code { font-size:34px; font-weight:900; letter-spacing:5px; color:#00ff99; }
+  .copy-btn { background:#222; color:#00ff99; border:1px solid #00ff99; margin-top:12px; font-size:13px; padding:10px; }
+  .error { display:none; margin-top:15px; background:#2a0a0a; border:1px solid #ff4444; color:#ff8888; padding:12px; border-radius:10px; font-size:13px; }
+  .error.show { display:block; }
+  .steps { text-align:left; margin-top:22px; background:#1a1a1a; padding:15px; border-radius:12px; font-size:13px; line-height:1.8; color:#ccc; }
+  .steps b { color:#fff; }
+  .status { margin-top:15px; font-size:13px; color:#00ff99; }
+  .sessions { margin-top:20px; text-align:left; }
+  .session { background:#1a1a1a; padding:10px 12px; border-radius:10px; margin-bottom:8px; display:flex; justify-content:space-between; font-size:13px; }
+  .online { color:#00ff99; font-weight:700; }
+  .offline { color:#ffaa00; font-weight:700; }
+  footer { margin-top:20px; font-size:11px; color:#666; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="logo">⚡</div>
+  <h1>PRIME MD</h1>
+  <p class="sub">Multi-Device WhatsApp Bot<br>Pairing Code Only - No QR</p>
+  <div class="badge">👑 MAIN OWNER: 923092204205</div>
+
+  <input id="number" type="tel" placeholder="Enter number e.g. 923092204205" maxlength="15" />
+  <button id="pairBtn" onclick="getCode()">GET PAIRING CODE</button>
+
+  <div id="error" class="error"></div>
+
+  <div id="codeBox" class="code-box">
+    <div style="font-size:12px;color:#aaa;">YOUR PAIRING CODE</div>
+    <div class="code" id="code">--------</div>
+    <div style="font-size:12px;color:#aaa;margin-top:5px;">Enter this in WhatsApp within 60 seconds</div>
+    <button class="copy-btn" onclick="copyCode()">📋 COPY CODE</button>
+  </div>
+
+  <div id="status" class="status"></div>
+
+  <div class="steps">
+    <b>📱 HOW TO LINK:</b><br>
+        1. Click <b>GET PAIRING CODE</b><br>
+        2. Open WhatsApp > <b>Linked Devices</b><br>
+        3. Tap <b>Link a Device</b><br>
+        4. Tap <b>Link with phone number instead</b><br>
+        5. Enter code above<br>
+        6. Done ✅ Bot is online
+    <br><br>
+    <b>👑 RULE:</b><br>
+    Whoever links = Owner of <b>HIS</b> session.<br>
+    Main Owner <b>923092204205</b> controls full bot.<br>
+    User 1 offline ≠ User 2 offline.
+  </div>
+
+  <div class="sessions">
+    <div style="font-size:13px;font-weight:700;margin-bottom:8px;">🟢 ACTIVE SESSIONS</div>
+    <div id="sessionsList">Loading...</div>
+  </div>
+
+  <footer>PRIME MD — POWERED BY PRIME MD<br>Pairing Code Only • No QR Scan</footer>
+</div>
+
+<script>
+let currentCode = "";
+async function getCode() {
+  const num = document.getElementById("number").value.replace(/[^0-9]/g, "");
+  const btn = document.getElementById("pairBtn");
+  const err = document.getElementById("error");
+  const codeBox = document.getElementById("codeBox");
+  err.classList.remove("show");
+  codeBox.classList.remove("show");
+
+  if (!num || num.length < 10) {
+    err.textContent = "Enter valid number with country code. Example: 923092204205";
+    err.classList.add("show");
+    return;
+  }
+  btn.disabled = true;
+  btn.textContent = "GENERATING...";
+  document.getElementById("status").textContent = "";
+
+  try {
+    const res = await fetch("/api/pair", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ number: num })
+    });
+    const data = await res.json();
+    if (!data.success) throw new Error(data.error || "Failed");
+    if (data.paired) {
+      document.getElementById("status").textContent = "✅ Already paired & online!";
+    } else {
+      currentCode = data.pairingCode;
+      document.getElementById("code").textContent = currentCode;
+      codeBox.classList.add("show");
+      document.getElementById("status").textContent = "⏳ Waiting for pairing... Enter code in WhatsApp";
+    }
+    loadSessions();
+  } catch (e) {
+    err.textContent = e.message;
+    err.classList.add("show");
+  }
+  btn.disabled = false;
+  btn.textContent = "GET PAIRING CODE";
+}
+
+function copyCode() {
+  if (!currentCode) return;
+  navigator.clipboard.writeText(currentCode);
+  alert("Code copied: " + currentCode);
+}
+
+async function loadSessions() {
+  try {
+    const res = await fetch("/api/sessions");
+    const data = await res.json();
+    const list = document.getElementById("sessionsList");
+    if (!data.sessions || data.sessions.length === 0) {
+      list.innerHTML = "<div style='color:#888;font-size:12px;'>No sessions yet. Link your first number above.</div>";
+      return;
+    }
+    list.innerHTML = data.sessions.map(s => `
+      <div class="session">
+        <span>📱 ${s.number}</span>
+        <span class="${s.connected ? 'online' : 'offline'}">${s.connected ? '● ONLINE' : '○ ' + s.status.toUpperCase()}</span>
+      </div>
+    `).join("");
+  } catch {}
+}
+loadSessions();
+setInterval(loadSessions, 5000);
+</script>
+</body>
+  </html>
