@@ -10,19 +10,36 @@ module.exports = {
     if (!from.endsWith("@g.us")) return reply("❌ Only in groups.");
     if (!args.length) return reply("Usage: .setgcname New Group Name");
 
-    let isAdmin = isOwner;
-    try {
-      const meta = await sock.groupMetadata(from);
-      const me = meta.participants.find(p => p.id === sock.user.id || p.id.split(":")[0] === sock.user.id.split(":")[0]);
-      const user = meta.participants.find(p => p.id.includes(sender) || sender.includes(p.id.split("@")[0].split(":")[0]));
-      isAdmin = (me?.admin === "admin" || me?.admin === "superadmin") && (user?.admin === "admin" || user?.admin === "superadmin");
-      if (me?.admin !== "admin" && me?.admin !== "superadmin") return reply("❌ Bot must be admin.");
-    } catch { return reply("❌ Failed."); }
-    if (!isAdmin) return reply("❌ Only group admins.");
+    const clean = (id = "") => id.split(":")[0].split("@")[0];
 
     try {
+      const meta = await sock.groupMetadata(from);
+
+      // Bot JID - handle both @s.whatsapp.net and @lid
+      const botNum = clean(sock.user.id);
+      const botLid = sock.user.lid ? clean(sock.user.lid) : null;
+
+      const me = meta.participants.find(p => {
+        const num = clean(p.id);
+        return num === botNum || (botLid && num === botLid) || p.id === sock.user.id;
+      });
+
+      const userNum = clean(sender);
+      const user = meta.participants.find(p => clean(p.id) === userNum);
+
+      const botIsAdmin = me?.admin === "admin" || me?.admin === "superadmin";
+      const userIsAdmin = user?.admin === "admin" || user?.admin === "superadmin";
+
+      if (!botIsAdmin) return reply("❌ Bot must be admin first. Promote bot to admin.");
+
+      // Owner bypass, else must be admin
+      if (!isOwner && !userIsAdmin) return reply("❌ Only group admins can use this.");
+
       await sock.groupUpdateSubject(from, args.join(" "));
-      await reply(`✅ Group name changed to: *${args.join(" ")}*\n⚡ PRIME MD`);
-    } catch { await reply("❌ Failed to change name."); }
+      return reply(`✅ Group name changed to: *${args.join(" ")}*\n⚡ PRIME MD`);
+    } catch (e) {
+      console.log("setgcname error:", e);
+      return reply("❌ Failed to change name. Make sure bot is admin.");
+    }
   }
 };
