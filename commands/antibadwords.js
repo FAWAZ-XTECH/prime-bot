@@ -2,8 +2,10 @@ const fs = require("fs");
 const path = require("path");
 
 const DIR = path.join(__dirname, "..", "database");
+const DEFAULT_WORDS = ["fuck", "shit", "bitch", "bastard", "dick", "pussy", "asshole", "motherfucker", "fuck you", "idiot", "stupid"];
 
 function digits(v) { return String(v || "").split(":")[0].replace(/\D/g, ""); }
+const clean = (id = "") => String(id).split("@")[0].split(":")[0];
 
 function getSenderIds(m, sender) {
   const s = new Set();
@@ -65,7 +67,9 @@ async function getGroupInfo(sock, chat) {
 
 function getText(m) {
   const msg = m.message || {};
-  return msg.conversation || msg.extendedTextMessage?.text || msg.imageMessage?.caption || msg.videoMessage?.caption || msg.documentMessage?.caption || msg.viewOnceMessage?.message?.imageMessage?.caption || msg.viewOnceMessage?.message?.videoMessage?.caption || msg.viewOnceMessageV2?.message?.imageMessage?.caption || msg.viewOnceMessageV2?.message?.videoMessage?.caption || "";
+  // ✅ FIXED: handle viewOnce V2 + poll + extended properly
+  const inner = msg.viewOnceMessage?.message || msg.viewOnceMessageV2?.message || msg.viewOnceMessageV2Extension?.message || msg;
+  return inner.conversation || inner.extendedTextMessage?.text || inner.imageMessage?.caption || inner.videoMessage?.caption || inner.documentMessage?.caption || "";
 }
 
 function findBadWord(text, words) {
@@ -73,8 +77,9 @@ function findBadWord(text, words) {
   for (const w of words) {
     const word = String(w).toLowerCase().trim();
     if (!word) continue;
-    // Match whole word, not part of word - "ass" won't trigger "class"
-    const regex = new RegExp(`\\b${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
+    // ✅ FIXED: \b no work for words with symbols, use boundary check both ways
+    const esc = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const regex = new RegExp(`(^|[^a-z0-9])${esc}([^a-z0-9]|$)`, "i");
     if (regex.test(t)) return word;
   }
   return null;
@@ -121,8 +126,12 @@ function attachEngine(sock, config) {
           if (isAdmin) continue;
           if (isPairedOwner(sock, senderIds) || isMainOwner(senderIds, cfg)) continue;
 
+          // ✅ FIXED: Kick target must be REAL JID, no be LID
           const offenderP = metadata?.participants?.find(p => { const pIds = getAllParticipantIds(p); for (const id of senderIds) if (pIds.has(id)) return true; return false; });
-          const offenderJid = offenderP?.id || m.key.participant || (me + "@s.whatsapp.net");
+          const offenderJid = m.key.participantAlt || offenderP?.jid || offenderP?.phoneNumber && (offenderP.phoneNumber + "@s.whatsapp.net") || m.key.participant;
+          // If still LID, use participantAlt else fallback - WhatsApp go reject LID kick
+          const kickJid = offenderJid.includes("@lid") && m.key.participantAlt ? m.key.participantAlt : offenderJid;
+          const display = clean(m.key.participantAlt || offenderJid);
           const mode = setting.mode || "delete";
 
           if (!botAdmin) {
@@ -140,7 +149,7 @@ function attachEngine(sock, config) {
           if (!deleted) continue;
 
           if (mode === "delete") {
-            await sock.sendMessage(from, { text: `🚫 @${me} Bad word detected! Message deleted.`, mentions: [offenderJid] }).catch(()=>{});
+            await sock.sendMessage(from, { text: `🚫 @${display} Bad word detected! Message deleted.`, mentions: [kickJid] }).catch(()=>{});
             continue;
           }
           if (mode === "warn") {
@@ -148,16 +157,16 @@ function attachEngine(sock, config) {
             warns[key] = (warns[key] || 0) + 1; const count = warns[key]; saveWarn(botId, warns);
             if (count >= 3) {
               delete warns[key]; saveWarn(botId, warns);
-              await sock.sendMessage(from, { text: `🚫 @${me} Reached 3 bad-word warnings. Removing.`, mentions: [offenderJid] }).catch(()=>{});
-              try { await sock.groupParticipantsUpdate(from, [offenderJid], "remove"); } catch {}
+              await sock.sendMessage(from, { text: `🚫 @${display} Reached 3 bad-word warnings. Removing.`, mentions: [kickJid] }).catch(()=>{});
+              try { await sock.groupParticipantsUpdate(from, [kickJid], "remove"); } catch {}
             } else {
-              await sock.sendMessage(from, { text: `⚠️ @${me} Bad word! Warning ${count}/3.`, mentions: [offenderJid] }).catch(()=>{});
+              await sock.sendMessage(from, { text: `⚠️ @${display} Bad word! Warning ${count}/3.`, mentions: [kickJid] }).catch(()=>{});
             }
             continue;
           }
           if (mode === "kick") {
-            await sock.sendMessage(from, { text: `🚫 @${me} Bad word! You have been removed.`, mentions: [offenderJid] }).catch(()=>{});
-            try { await sock.groupParticipantsUpdate(from, [offenderJid], "remove"); } catch {}
+            await sock.sendMessage(from, { text: `🚫 @${display} Bad word! You have been removed.`, mentions: [kickJid] }).catch(()=>{});
+            try { await sock.groupParticipantsUpdate(from, [kickJid], "remove"); } catch {}
             continue;
           }
         } catch (e) { console.log("[ANTIWORD ERROR]", e.message); }
@@ -191,14 +200,49 @@ module.exports = {
     const botId = getBotId(sock, number || config?.botId || config?.sessionNumber);
     if (!botId) return reply("❌ Bot not ready yet, try again in 5 seconds.");
     const db = load(botId);
-    if (!db[chat]) db[chat] = { enabled: false, mode: "delete", words: [] };
-    if (!Array.isArray(db[chat].words)) db[chat].words = [];
+    if (!db[chat]) db[chat] = { enabled: false, mode: "delete", words: [...DEFAULT_WORDS] };
+    if (!Array.isArray(db[chat].words)) db[chat].words = [...DEFAULT_WORDS];
     const action = (args[0] || "status").toLowerCase();
     const rest = args.slice(1).join(" ").toLowerCase().trim();
 
     if (action === "on") {
-      const mode = (args[1] || "").toLowerCase();
-      if (!["delete", "warn", "kick"].includes(mode)) return reply(`🚫 *ANTIWORD*\nChoose a mode:\n.antiword on delete\n.antiword on warn\n.antiword on kick\nBot Admin: ${botAdmin ? "YES ✅" : "NO ❌"}`);
+      // ✅ FIXED: .antiword on alone = default to delete, no more dead end
+      const mode = (args[1] || "delete").toLowerCase();
+      if (!["delete", "warn", "kick"].includes(mode)) return reply(`🚫 *ANTIWORD*\nChoose a mode:\n.antiword on delete\n.antiword on warn\n.antiword on kick`);
+      db[chat].enabled = true; db[chat].mode = mode; save(botId, db);
+      return reply(`🚫 *ANTIWORD ON*\nMode: ${mode.toUpperCase()}\nWords: ${db[chat].words.length ? db[chat].words.join(", ") : "none - add with .antiword add <word>"}\nBot Admin: ${botAdmin ? "YES ✅" : "NO ❌"}`);
+    }
+    if (action === "off") { db[chat].enabled = false; save(botId, db); return reply("❌ Antiword disabled."); }
+    if (action === "add") {
+      if (!rest) return reply("❌ Usage: .antiword add fuck\n.antiword add fuck, bitch, idiot");
+      const newWords = rest.split(",").map(w => w.trim()).filter(Boolean);
+      for (const w of newWords) if (!db[chat].words.includes(w)) db[chat].words.push(w);
+      save(botId, db);
+      return reply(`✅ Added: ${newWords.join(", ")}\nTotal words: ${db[chat].words.length}`);
+    }
+    if (action === "remove" || action === "del" || action === "delete") {
+      if (!rest) return reply("❌ Usage: .antiword remove fuck");
+      db[chat].words = db[chat].words.filter(w => w !== rest); save(botId, db);
+      return reply(`❌ Removed: ${rest}`);
+    }
+    if (action === "list" || action === "words") {
+      const list = db[chat].words;
+      if (!list.length) return reply("📋 No bad words set.\nUse: .antiword add fuck, bitch");
+      return reply(`📋 *BAD WORDS (${list.length})*\n\n${list.map((w, i) => `${i + 1}. ${w}`).join("\n")}`);
+    }
+    if (action === "clear") { db[chat].words = []; save(botId, db); return reply("✅ Cleared all bad words."); }
+    if (action === "reset") {
+      const warns = loadWarn(botId); let cleared = 0;
+      for (const k of Object.keys(warns)) { if (k.startsWith(chat + "_")) { delete warns[k]; cleared++; } }
+      saveWarn(botId, warns); return reply(`✅ Cleared ${cleared} warn(s).`);
+    }
+    if (action === "status") {
+      const s = db[chat] || {};
+      return reply(`🚫 *ANTIWORD*\nStatus: ${s.enabled ? "✅ ON" : "❌ OFF"}\nMode: ${(s.mode || "not selected").toUpperCase()}\nBot Admin: ${botAdmin ? "YES ✅" : "NO ❌"}\nWords: ${(s.words || []).length ? s.words.join(", ") : "none"}\n\n.antiword on delete / warn / kick\n.antiword add fuck, bitch\n.antiword list\n.antiword remove fuck\n.antiword off`);
+    }
+    return reply("❌ Use: .antiword on delete / warn / kick, add, list, remove, off, status");
+  }
+};antiword on kick\nBot Admin: ${botAdmin ? "YES ✅" : "NO ❌"}`);
       db[chat].enabled = true; db[chat].mode = mode; save(botId, db);
       return reply(`🚫 *ANTIWORD ON*\nMode: ${mode.toUpperCase()}\nWords: ${db[chat].words.length ? db[chat].words.join(", ") : "none - add with .antiword add <word>"}\nBot Admin: ${botAdmin ? "YES ✅" : "NO ❌"}`);
     }
