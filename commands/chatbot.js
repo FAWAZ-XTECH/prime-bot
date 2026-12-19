@@ -1,12 +1,12 @@
 // Auto-reply AI chatbot - Uses same GROQ key as ai.js
 // .chatbot on - Bot replies to every DM / mention like a human
 // .chatbot off - Stop auto reply
-// FREE - No install - Uses built-in fetch
 
 const fs = require("fs");
 const path = require("path");
 const DIR = path.join(__dirname, "..", "database");
 function digits(v) { return String(v || "").split(":")[0].replace(/\D/g, ""); }
+function clean(v) { return String(v || "").split(":")[0].split("@")[0]; }
 function getBotId(sock, fallback) { return digits(fallback || sock?.sessionBotId || sock?.__chatbotId || sock?.user?.id || sock?.user?.lid); }
 function getFile(botId) { return path.join(DIR, `chatbot_${botId}.json`); }
 function load(botId) { try { const f = getFile(botId); if (!fs.existsSync(f)) return {}; return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return {}; } }
@@ -19,8 +19,8 @@ const MODELS = [
   "openai/gpt-oss-20b"
 ];
 
-async function groqChat(history, userMsg) {
-  const key = process.env.GROQ_API_KEY;
+async function groqChat(history, userMsg, apiKey) {
+  const key = apiKey || process.env.GROQ_API_KEY;
   if (!key) throw new Error("NO_KEY");
   let lastError = "";
   for (const MODEL of MODELS) {
@@ -32,7 +32,7 @@ async function groqChat(history, userMsg) {
           model: MODEL,
           messages: [
             { role: "system", content: "You are PRIME MD, a friendly Nigerian WhatsApp chatbot. Reply like a real human friend - short, fun, use Naija slang sometimes, emojis. Max 100 words. Never say you are AI unless asked. If asked who made you, say PRIME." },
-            ...history.slice(-6), // Last 6 messages for memory
+            ...history.slice(-6),
             { role: "user", content: userMsg }
           ],
           temperature: 0.8,
@@ -47,57 +47,74 @@ async function groqChat(history, userMsg) {
   throw new Error(lastError || "All models failed");
 }
 
+function getText(m) {
+  const msg = m.message || {};
+  const inner = msg.ephemeralMessage?.message || msg.viewOnceMessage?.message || msg.viewOnceMessageV2?.message || msg;
+  return inner.conversation || inner.extendedTextMessage?.text || inner.imageMessage?.caption || inner.videoMessage?.caption || "";
+}
+
 function attachEngine(sock, config) {
   if (config) { sock.__chatbotConfig = config; const b = digits(config.botId || config.sessionNumber); if (b) sock.__chatbotId = b; }
   if (!sock || sock.__chatbotAttached) return;
   sock.__chatbotAttached = true;
 
-  // Per-chat memory: { chatId: [{role, content}, ...] }
   const memory = new Map();
+  const lastReply = new Map(); // ✅ anti-spam: 1 reply per chat per 1.5s
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     try {
-      if (type !== 'notify') return;
+      if (type !== 'notify' && type !== 'append') return;
       for (const m of messages) {
         try {
           if (!m?.message) continue;
           if (m.key.fromMe) continue;
           const from = m.key.remoteJid;
+          if (!from || from === "status@broadcast") continue;
           const isGroup = from.endsWith("@g.us");
-          const text = m.message.conversation || m.message.extendedTextMessage?.text || m.message.imageMessage?.caption || "";
+          const text = getText(m).trim();
           if (!text) continue;
-          if (text.startsWith(".")) continue; // Don't reply to commands
+          if (text.startsWith(".") || text.startsWith("!") || text.startsWith("/")) continue;
 
           const botId = getBotId(sock);
           if (!botId) continue;
           const db = load(botId);
-          const s = db[from] || db["global"] || { enabled: false, mode: "dm" };
+          // ✅ FIX: Group uses db[from], DM uses db["global"] - not both
+          const chatKey = isGroup ? from : "global";
+          const s = db[chatKey] || { enabled: false, mode: "dm" };
           if (!s.enabled) continue;
 
-          // Check if bot should reply
-          const botJid = sock.user?.id;
-          const botNum = botJid?.split(":")[0];
-          const mentioned = m.message.extendedTextMessage?.contextInfo?.mentionedJid?.some(j => j.includes(botNum));
-          const repliedToBot = m.message.extendedTextMessage?.contextInfo?.participant?.includes(botNum);
+          // ✅ FIX: Mention check with clean digits - handles @lid + :xxx
+          const botNums = new Set([digits(sock.user?.id), digits(sock.user?.lid)].filter(Boolean));
+          const ctx = m.message?.extendedTextMessage?.contextInfo || m.message?.ephemeralMessage?.message?.extendedTextMessage?.contextInfo || {};
+          const mentioned = (ctx.mentionedJid || []).some(j => botNums.has(digits(j)));
+          const repliedToBot = ctx.participant ? botNums.has(digits(ctx.participant)) : false;
           const isDM = !isGroup;
 
           let shouldReply = false;
-          if (s.mode === "all") shouldReply = true; // Reply to every message
-          else if (s.mode === "dm" && isDM) shouldReply = true; // Only DM
-          else if (s.mode === "mention" && (mentioned || repliedToBot)) shouldReply = true; // Only when mentioned
+          if (s.mode === "all") shouldReply = true;
+          else if (s.mode === "dm" && isDM) shouldReply = true;
+          else if (s.mode === "mention" && isGroup && (mentioned || repliedToBot)) shouldReply = true;
+          else if (s.mode === "mention" && isDM) shouldReply = true; // mention mode still replies in DM
           else if (s.mode === "group" && isGroup && (mentioned || repliedToBot)) shouldReply = true;
+          else if (s.mode === "group" && isDM) shouldReply = true;
 
           if (!shouldReply) continue;
-          if (!process.env.GROQ_API_KEY) continue;
 
-          // Show typing...
+          const cfg = sock.__chatbotConfig || config || {};
+          const apiKey = cfg.GROQ_API_KEY || cfg.groqApiKey || process.env.GROQ_API_KEY;
+          if (!apiKey) continue;
+
+          // Anti-spam cooldown
+          if (Date.now() - (lastReply.get(from) || 0) < 1500) continue;
+          lastReply.set(from, Date.now());
+
           try { await sock.sendPresenceUpdate("composing", from); } catch {}
 
-          // Memory
+          // ✅ FIX: Don't push twice - groqChat adds userMsg itself
           if (!memory.has(from)) memory.set(from, []);
           const hist = memory.get(from);
+          const ans = await groqChat(hist, text, apiKey);
           hist.push({ role: "user", content: text });
-          const ans = await groqChat(hist, text);
           hist.push({ role: "assistant", content: ans });
           if (hist.length > 10) hist.splice(0, hist.length - 10);
 
@@ -124,30 +141,29 @@ module.exports = {
     attachEngine(sock, config);
     const botId = getBotId(sock, number || config?.botId);
     const db = load(botId);
-    if (!db[from]) db[from] = { enabled: false, mode: "dm" };
-    if (!db["global"]) db["global"] = { enabled: false, mode: "dm" };
+    const isGroup = from.endsWith("@g.us");
+    // ✅ FIX: One scope only - group = this group, DM = global
+    const chatKey = isGroup ? from : "global";
+    if (!db[chatKey]) db[chatKey] = { enabled: false, mode: "dm" };
 
     const cmd = (args[0] || "menu").toLowerCase();
     const mode = (args[1] || "").toLowerCase();
 
     if (cmd === "menu" || cmd === "status") {
-      const s = db[from];
-      const g = db["global"];
-      return reply(`🤖 *CHATBOT - AUTO AI*\n\nThis chat: ${s.enabled ? `✅ ON (${s.mode})` : "❌ OFF"}\nGlobal: ${g.enabled ? `✅ ON (${g.mode})` : "❌ OFF"}\n\n*Modes:*\n• dm - Reply only in DM (default)\n• mention - Reply only when tagged in group\n• group - Reply in group when tagged\n• all - Reply to EVERY message\n\nUsage:\n${pfx}chatbot on dm\n${pfx}chatbot on mention\n${pfx}chatbot on all\n${pfx}chatbot off\n${pfx}chatbot on (this chat only)\n\nRequires: GROQ_API_KEY in .env\n⚡ PRIME MD`);
+      const s = db[chatKey];
+      return reply(`🤖 *CHATBOT - AUTO AI*\n\nThis ${isGroup ? "group" : "DM"}: ${s.enabled ? `✅ ON (${s.mode})` : "❌ OFF"}\nScope: ${isGroup ? "This group only" : "All DMs (global)"}\n\n*Modes:*\n• dm - Reply only in DM (default)\n• mention - Reply only when tagged in group\n• group - Reply in group when tagged\n• all - Reply to EVERY message\n\nUsage:\n${pfx}chatbot on dm\n${pfx}chatbot on mention\n${pfx}chatbot on all\n${pfx}chatbot off\n\nRequires: GROQ_API_KEY in .env\n⚡ PRIME MD`);
     }
 
     if (cmd === "on" || cmd === "enable") {
       const newMode = ["dm", "mention", "group", "all"].includes(mode) ? mode : "dm";
-      db[from] = { enabled: true, mode: newMode };
-      db["global"] = { enabled: true, mode: newMode };
+      db[chatKey] = { enabled: true, mode: newMode };
       save(botId, db);
-      return reply(`✅ *CHATBOT ON*\nMode: ${newMode.toUpperCase()}\n\n${newMode === "dm" ? "Bot will reply to all DMs like a human 🤖" : newMode === "mention" ? "Bot will reply only when tagged in group" : newMode === "all" ? "Bot will reply to EVERY message ⚠️ (uses more Groq)" : "Bot will reply in groups when tagged"}\n\nTest: Send Hi from another number.`);
+      return reply(`✅ *CHATBOT ON*\nScope: ${isGroup ? "This group only" : "All DMs"}\nMode: ${newMode.toUpperCase()}\n\n${newMode === "dm" ? "Bot will reply to all DMs like a human 🤖" : newMode === "mention" ? "Bot will reply only when tagged in group" : newMode === "all" ? "Bot will reply to EVERY message ⚠️ (uses more Groq)" : "Bot will reply in groups when tagged"}\n\nTest: Send Hi from another number.`);
     }
     if (cmd === "off" || cmd === "disable") {
-      db[from] = { enabled: false, mode: "dm" };
-      db["global"] = { enabled: false, mode: "dm" };
+      db[chatKey] = { enabled: false, mode: "dm" };
       save(botId, db);
-      return reply("❌ *CHATBOT OFF*\nBot will no longer auto-reply.");
+      return reply("❌ *CHATBOT OFF*\nBot will no longer auto-reply here.");
     }
     return reply(`Usage: ${pfx}chatbot on dm / mention / all\n${pfx}chatbot off`);
   }
