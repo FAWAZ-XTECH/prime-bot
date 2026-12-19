@@ -1,9 +1,17 @@
 const fs = require("fs");
 const path = require("path");
+const { downloadContentFromMessage } = require("@whiskeysockets/baileys");
 
 const DIR = path.join(__dirname, "..", "database");
 
 function digits(v) { return String(v || "").split(":")[0].replace(/\D/g, ""); }
+function clean(v) { return String(v || "").split(":")[0].split("@")[0]; }
+function toJid(v) {
+  const c = clean(v);
+  if (!c) return null;
+  if (String(v).includes("@lid")) return c + "@lid";
+  return c + "@s.whatsapp.net";
+}
 function getBotId(sock, fallback) {
   return digits(fallback || sock?.sessionBotId || sock?.__antistatusBotId || sock?.user?.id || sock?.user?.lid);
 }
@@ -12,6 +20,17 @@ function load(botId) {
   try { const f = getFile(botId); if (!fs.existsSync(f)) return {}; return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return {}; }
 }
 function save(botId, data) { fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(getFile(botId), JSON.stringify(data, null, 2)); }
+
+function unwrap(msg = {}) {
+  return msg.ephemeralMessage?.message || msg.viewOnceMessage?.message || msg.viewOnceMessageV2?.message || msg;
+}
+
+async function downloadMedia(msg, type) {
+  let buffer = Buffer.from([]);
+  const stream = await downloadContentFromMessage(msg, type);
+  for await (const chunk of stream) buffer = Buffer.concat([buffer, chunk]);
+  return buffer;
+}
 
 function attachEngine(sock, config) {
   if (config) {
@@ -24,12 +43,11 @@ function attachEngine(sock, config) {
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     try {
-      if (type !== 'notify') return;
+      if (type !== 'notify' && type !== 'append') return;
       for (const m of messages) {
         try {
           if (!m?.message) continue;
           if (m.key.fromMe) continue;
-          // Only status
           if (m.key.remoteJid !== "status@broadcast") continue;
 
           const botId = getBotId(sock);
@@ -38,55 +56,52 @@ function attachEngine(sock, config) {
           const setting = db["global"];
           if (!setting?.enabled) continue;
 
-          const sender = m.key.participant || m.key.remoteJid;
-          const senderNum = digits(sender);
+          const senderRaw = m.key.participant || m.key.remoteJid;
+          const senderJid = toJid(senderRaw);
+          const senderNum = digits(senderRaw);
 
-          // ===== 1. AUTO VIEW STATUS - Mark as read =====
+          // ===== 1. AUTO VIEW =====
           if (setting.autoView) {
-            try {
-              await sock.readMessages([m.key]);
-            } catch {}
+            try { await sock.readMessages([m.key]); } catch {}
           }
 
-          // ===== 2. SAVE STATUS - Forward to Owner DM =====
+          // ===== 2. SAVE STATUS =====
           if (setting.saveStatus) {
-            const msg = m.message || {};
-            const text = msg.conversation || msg.extendedTextMessage?.text || msg.imageMessage?.caption || msg.videoMessage?.caption || "";
+            const msg = unwrap(m.message);
+            const text = msg.conversation || msg.extendedTextMessage?.text || msg.imageMessage?.caption || msg.videoMessage?.caption || msg.documentMessage?.caption || "";
             const isImage = !!msg.imageMessage;
             const isVideo = !!msg.videoMessage;
-            const isText = !isImage && !isVideo;
+            const isAudio = !!msg.audioMessage;
+            const isSticker = !!msg.stickerMessage;
+            const isText = !isImage && !isVideo && !isAudio && !isSticker;
 
-            const owner = config?.mainOwner?.[0] || process.env.MAIN_OWNER;
+            const cfg = sock.__antistatusConfig || config || {};
+            const owner = cfg.mainOwner?.[0] || process.env.MAIN_OWNER || process.env.OWNER_NUMBER;
             if (!owner) continue;
-            const ownerJid = String(owner).replace(/[^0-9]/g, "") + "@s.whatsapp.net";
+            const ownerJid = digits(owner) + "@s.whatsapp.net";
 
-            let header = `╭─❏ 「 STATUS SAVED 📱 」
-│
-│ 👤 From: @${senderNum}
-│ 📝 Type: ${isImage ? "🖼️ Image" : isVideo ? "🎥 Video" : "💬 Text"}
-│ 💬 Caption: ${text || "No caption"}
-│
-╰───────────────
-> © Powered By PRIME MD ⚡`;
+            // Don't forward bot's own status
+            if (senderNum === digits(sock.user?.id) || senderNum === digits(sock.user?.lid)) continue;
 
-            await sock.sendMessage(ownerJid, { text: header, mentions: [sender] });
+            let header = `╭─❏ 「 STATUS SAVED 📱 」\n│\n│ 👤 From: @${senderNum}\n│ 📝 Type: ${isImage ? "🖼️ Image" : isVideo ? "🎥 Video" : isAudio ? "🎵 Audio" : isSticker ? "😀 Sticker" : "💬 Text"}\n│ 💬 Caption: ${text || "No caption"}\n│\n╰───────────────\n> © Powered By PRIME MD ⚡`;
+
+            await sock.sendMessage(ownerJid, { text: header, mentions: [senderJid] });
 
             try {
-              const { downloadContentFromMessage } = await import("@whiskeysockets/baileys");
               if (isImage) {
-                let buffer = Buffer.from([]);
-                const stream = await downloadContentFromMessage(msg.imageMessage, "image");
-                for await (const chunk of stream) buffer = Buffer.concat([buffer, chunk]);
-                await sock.sendMessage(ownerJid, { image: buffer, caption: `🖼️ Status from @${senderNum}` });
-              }
-              if (isVideo) {
-                let buffer = Buffer.from([]);
-                const stream = await downloadContentFromMessage(msg.videoMessage, "video");
-                for await (const chunk of stream) buffer = Buffer.concat([buffer, chunk]);
-                await sock.sendMessage(ownerJid, { video: buffer, caption: `🎥 Status from @${senderNum}` });
-              }
-              if (isText && text) {
-                await sock.sendMessage(ownerJid, { text: `💬 Status text from @${senderNum}:\n\n${text}` });
+                const buf = await downloadMedia(msg.imageMessage, "image");
+                await sock.sendMessage(ownerJid, { image: buf, caption: `🖼️ Status from @${senderNum}`, mentions: [senderJid] });
+              } else if (isVideo) {
+                const buf = await downloadMedia(msg.videoMessage, "video");
+                await sock.sendMessage(ownerJid, { video: buf, caption: `🎥 Status from @${senderNum}`, mentions: [senderJid] });
+              } else if (isAudio) {
+                const buf = await downloadMedia(msg.audioMessage, "audio");
+                await sock.sendMessage(ownerJid, { audio: buf, mimetype: "audio/mp4", ptt: msg.audioMessage?.ptt || false });
+              } else if (isSticker) {
+                const buf = await downloadMedia(msg.stickerMessage, "sticker");
+                await sock.sendMessage(ownerJid, { sticker: buf });
+              } else if (isText && text) {
+                // Already in header, don't double-send
               }
             } catch (e) { console.log("[ANTISTATUS Download failed]", e.message); }
           }
@@ -102,7 +117,7 @@ module.exports = {
   aliases: ["status", "autostatus", "savestatus"],
   desc: "Anti Status - Auto view + Save status to Owner DM",
   category: "Owner",
-  ownerOnly: true, // ONLY OWNER - privacy
+  ownerOnly: true,
   attachEngine,
   onMessage: async (a, b) => { try { const sock = a?.sock || a; const cfg = a?.config || b?.config; if (sock) attachEngine(sock, cfg); } catch {} },
 
@@ -130,13 +145,11 @@ module.exports = {
       return reply("❌ *ANTISTATUS OFF*");
     }
     if (action === "view") {
-      // .antistatus view on / off - only auto-view, no save
       const enable = sub === "on";
       db["global"].autoView = enable; db["global"].enabled = true; save(botId, db);
       return reply(enable ? "✅ Auto-View ON" : "❌ Auto-View OFF");
     }
     if (action === "save") {
-      // .antistatus save on / off - only save, no view
       const enable = sub === "on";
       db["global"].saveStatus = enable; db["global"].enabled = true; save(botId, db);
       return reply(enable ? "✅ Save Status ON - Statuses sent to your DM" : "❌ Save Status OFF");
