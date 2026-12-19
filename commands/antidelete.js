@@ -1,9 +1,18 @@
 const fs = require("fs");
 const path = require("path");
+const { downloadContentFromMessage } = require("@whiskeysockets/baileys");
 
 const DIR = path.join(__dirname, "..", "database");
 
 function digits(v) { return String(v || "").split(":")[0].replace(/\D/g, ""); }
+function clean(v) { return String(v || "").split(":")[0].split("@")[0]; }
+function toJid(v) {
+  const c = clean(v);
+  if (!c) return null;
+  // Keep original domain if it was @lid
+  if (String(v).includes("@lid")) return c + "@lid";
+  return c + "@s.whatsapp.net";
+}
 function getBotId(sock, fallback) {
   return digits(fallback || sock?.sessionBotId || sock?.__antideleteBotId || sock?.user?.id || sock?.user?.lid);
 }
@@ -18,6 +27,13 @@ function getText(m) {
   return msg.conversation || msg.extendedTextMessage?.text || msg.imageMessage?.caption || msg.videoMessage?.caption || msg.documentMessage?.caption || "";
 }
 
+async function downloadMedia(msg, type) {
+  let buffer = Buffer.from([]);
+  const stream = await downloadContentFromMessage(msg, type);
+  for await (const chunk of stream) buffer = Buffer.concat([buffer, chunk]);
+  return buffer;
+}
+
 function attachEngine(sock, config) {
   if (config) {
     sock.__antideleteConfig = config;
@@ -27,101 +43,76 @@ function attachEngine(sock, config) {
   if (!sock || sock.__antideleteAttached) return;
   sock.__antideleteAttached = true;
 
-  // ===== CACHE ALL MESSAGES =====
   const cache = new Map();
   sock.__antideleteCache = cache;
 
+  // ===== CACHE ALL MESSAGES =====
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
-    try {
-      if (type !== 'notify' && type !== 'append') return;
-      for (const m of messages) {
-        try {
-          if (!m?.message) continue;
-          // Cache message for later recovery
-          cache.set(m.key.id, m);
-          // Keep cache small - max 500
-          if (cache.size > 500) {
-            const first = cache.keys().next().value;
-            cache.delete(first);
-          }
-        } catch {}
-      }
-    } catch {}
+    if (type !== 'notify' && type !== 'append') return;
+    for (const m of messages) {
+      if (!m?.message || !m.key?.id) continue;
+      cache.set(m.key.id, m);
+      if (cache.size > 1000) cache.delete(cache.keys().next().value);
+    }
   });
 
   // ===== DETECT DELETE / REVOKE =====
   sock.ev.on('messages.update', async (updates) => {
-    try {
-      for (const upd of updates) {
-        try {
-          // WhatsApp delete = message with protocolMessage type 0 (REVOKE)
-          const revoke = upd.update?.message?.protocolMessage;
-          if (!revoke || revoke.type !== 0) continue;
+    for (const upd of updates) {
+      try {
+        const revoke = upd.update?.message?.protocolMessage;
+        if (!revoke || revoke.type !== 0) continue;
 
-          const deletedKey = revoke.key;
-          const from = deletedKey.remoteJid;
-          if (!from) continue;
+        const deletedKey = revoke.key;
+        const from = deletedKey.remoteJid;
+        if (!from) continue;
 
-          const botId = getBotId(sock);
-          if (!botId) continue;
-          const db = load(botId);
+        const botId = getBotId(sock);
+        if (!botId) continue;
+        const db = load(botId);
+        const setting = db[from] || db["global"];
+        if (!setting?.enabled) continue;
 
-          // Check if antidelete ON for this chat (group or DM)
-          // For groups: check group setting. For DM: check global or DM setting
-          const setting = db[from] || db["global"];
-          if (!setting?.enabled) continue;
+        const original = cache.get(deletedKey.id);
+        if (!original) continue;
 
-          const original = cache.get(deletedKey.id);
-          if (!original) continue;
+        const senderRaw = deletedKey.participant || original.key.participant || from;
+        const senderJid = toJid(senderRaw);
+        const senderNum = digits(senderRaw);
+        if (senderNum === digits(sock.user?.id) || senderNum === digits(sock.user?.lid)) continue;
 
-          const sender = deletedKey.participant || original.key.participant || from;
-          const senderNum = digits(sender);
-          // Don't report bot's own deletes
-          if (senderNum === digits(sock.user?.id)) continue;
+        const text = getText(original);
+        const msg = original.message || {};
+        const type = msg.imageMessage ? "🖼️ Image" : msg.videoMessage ? "🎥 Video" : msg.audioMessage ? "🎵 Audio" : msg.stickerMessage ? "😀 Sticker" : msg.documentMessage ? "📄 Document" : "💬 Text";
 
-          const text = getText(original);
-          const msg = original.message || {};
-          const type = msg.imageMessage ? "🖼️ Image" : msg.videoMessage ? "🎥 Video" : msg.audioMessage ? "🎵 Audio" : msg.stickerMessage ? "😀 Sticker" : msg.documentMessage ? "📄 Document" : "💬 Text";
+        let report = `╭─❏ 「 ANTI-DELETE 🗑️ 」\n│\n│ 👀 @${senderNum} deleted a message!\n│\n│ 📝 Type: ${type}\n│ 💬 Message: ${text || "(Media / No text)"}\n│ 📍 Chat: ${from.endsWith("@g.us") ? "Group" : "DM"}\n│\n╰───────────────\n> © Powered By PRIME MD ⚡`;
 
-          let report = `╭─❏ 「 ANTI-DELETE 🗑️ 」
-│
-│ 👀 @${senderNum} deleted a message!
-│
-│ 📝 Type: ${type}
-│ 💬 Message: ${text || "(Media / No text)"}
-│ 📍 Chat: ${from.endsWith("@g.us") ? "Group" : "DM"}
-│
-╰───────────────
-> © Powered By PRIME MD ⚡`;
-
-          // In group: send to group. In DM: send to owner / same chat
-          if (from.endsWith("@g.us")) {
-            await sock.sendMessage(from, { text: report, mentions: [sender + "@s.whatsapp.net" in {} ? sender : sender] }).catch(() => {});
-            // Resend media if it was image/video
-            try {
-              if (msg.imageMessage) {
-                const { downloadContentFromMessage } = await import("@whiskeysockets/baileys");
-                let buffer = Buffer.from([]);
-                const stream = await downloadContentFromMessage(msg.imageMessage, "image");
-                for await (const chunk of stream) buffer = Buffer.concat([buffer, chunk]);
-                await sock.sendMessage(from, { image: buffer, caption: `🖼️ Deleted image from @${senderNum}`, mentions: [sender] });
-              }
-              if (msg.videoMessage) {
-                const { downloadContentFromMessage } = await import("@whiskeysockets/baileys");
-                let buffer = Buffer.from([]);
-                const stream = await downloadContentFromMessage(msg.videoMessage, "video");
-                for await (const chunk of stream) buffer = Buffer.concat([buffer, chunk]);
-                await sock.sendMessage(from, { video: buffer, caption: `🎥 Deleted video from @${senderNum}`, mentions: [sender] });
-              }
-            } catch {}
-          } else {
-            // DM delete - send to owner
-            const owner = config?.mainOwner?.[0] || process.env.MAIN_OWNER;
-            if (owner) await sock.sendMessage(owner + "@s.whatsapp.net", { text: report }).catch(() => {});
-          }
-        } catch (e) { console.log("[ANTIDELETE UPDATE ERROR]", e.message); }
-      }
-    } catch {}
+        if (from.endsWith("@g.us")) {
+          await sock.sendMessage(from, { text: report, mentions: [senderJid] }).catch(() => {});
+          try {
+            if (msg.imageMessage) {
+              const buf = await downloadMedia(msg.imageMessage, "image");
+              await sock.sendMessage(from, { image: buf, caption: `🖼️ Deleted image from @${senderNum}`, mentions: [senderJid] });
+            }
+            if (msg.videoMessage) {
+              const buf = await downloadMedia(msg.videoMessage, "video");
+              await sock.sendMessage(from, { video: buf, caption: `🎥 Deleted video from @${senderNum}`, mentions: [senderJid] });
+            }
+            if (msg.audioMessage) {
+              const buf = await downloadMedia(msg.audioMessage, "audio");
+              await sock.sendMessage(from, { audio: buf, mimetype: "audio/mp4", ptt: true });
+            }
+            if (msg.stickerMessage) {
+              const buf = await downloadMedia(msg.stickerMessage, "sticker");
+              await sock.sendMessage(from, { sticker: buf });
+            }
+          } catch (e) { console.log("[ANTIDELETE MEDIA ERROR]", e.message); }
+        } else {
+          const owner = config?.mainOwner?.[0] || process.env.MAIN_OWNER;
+          if (owner) await sock.sendMessage(digits(owner) + "@s.whatsapp.net", { text: report }).catch(() => {});
+        }
+      } catch (e) { console.log("[ANTIDELETE UPDATE ERROR]", e.message); }
+    }
   });
   console.log(`✅ ANTIDELETE ENGINE ATTACHED for ${getBotId(sock)}`);
 }
@@ -146,19 +137,16 @@ module.exports = {
     const action = (args[0] || "status").toLowerCase();
     const botId = getBotId(sock, number || config?.botId || config?.sessionNumber);
     const db = load(botId);
-
-    // In group: per-group setting. In DM: global
     const chat = from.endsWith("@g.us") ? from : "global";
 
     if (!from.endsWith("@g.us")) {
-      // DM - owner only
       if (!isOwner) return reply("⛔ Only owner can configure antidelete in DM.");
     } else {
-      // Group - admin only
       let isAdmin = isOwner;
       try {
         const meta = await sock.groupMetadata(from);
-        const user = meta.participants.find(p => p.id.includes(sender) || sender.includes(p.id.split("@")[0].split(":")[0]));
+        const userNum = clean(sender);
+        const user = meta.participants.find(p => clean(p.id) === userNum);
         if (user?.admin === "admin" || user?.admin === "superadmin") isAdmin = true;
       } catch {}
       if (!isAdmin) return reply("⛔ Only group admins can configure antidelete.");
