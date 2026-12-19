@@ -1,148 +1,449 @@
+// ═══════════════════════════════════════════════════════════
+//  PRIME MD — PREMIUM MENU SYSTEM
+//  Version: 2.0.0
+//  Developer: PARAMETER
+// ═══════════════════════════════════════════════════════════
+
 const axios = require("axios");
 
-const MENU_VIDEO = "https://files.catbox.moe/qmokfx.jpeg"
+const MENU_VIDEO = "https://files.catbox.moe/qmokfx.jpeg";
+const BOT_NAME = "PRIME MD";
+const OWNER_NAME = "PARAMETER";
+const FOOTER = "POWERED BY PARAMETER";
 
-// ✅ Video on top + menu text as caption
 async function sendMenu(sock, from, m, reply, text) {
   try {
-    const r = await axios.get(MENU_VIDEO, { responseType: "arraybuffer", timeout: 20000, headers: { "User-Agent": "Mozilla/5.0" } });
+    const response = await axios.get(MENU_VIDEO, {
+      responseType: "arraybuffer",
+      timeout: 20000,
+      headers: { "User-Agent": "Mozilla/5.0" }
+    });
+
+    const buffer = Buffer.from(response.data);
+
     await sock.sendMessage(from, {
-      video: Buffer.from(r.data),
+      video: buffer,
       caption: text,
       gifPlayback: true,
       mimetype: "video/mp4"
     }, { quoted: m });
-  } catch (e) {
-    console.log("[MENU VIDEO FAIL]", e.message);
+
+  } catch (error) {
+    console.error("[PRIME MD MENU]", error.message);
     await reply(text);
   }
 }
 
+const header = (title, emoji = "✦") => `
+╭━━━━━━━━━━━━━━━━━━━━━━╮
+┃  ${emoji} *${BOT_NAME}*
+┃  ${title}
+╰━━━━━━━━━━━━━━━━━━━━━━╯
+`;
+
+const footer = `
+╭━━━━━━━━━━━━━━━━━━━━━━╮
+┃  ${FOOTER}
+╰━━━━━━━━━━━━━━━━━━━━━━╯`;
+
+const line = (command, description) =>
+  `┃ ├➤ ${command} ${description}`;
+
+const end = "┃ └━━━━━━━━━━━━━━━━━━";
+
 module.exports = {
   name: "menu",
   aliases: ["help", "commands", "all", "list"],
-  desc: "Show all commands",
+  desc: "Display PRIME MD command menu",
   category: "Main",
   ownerOnly: false,
+
   execute: async (a, b, c) => {
     let sock, m, args, from, sender, reply, config;
-    if (a && a.sock) { ({ sock, m, args = [], from, sender, reply, config } = a); }
-    else { sock = a; m = b; const ctx = c || {}; args = ctx.args || []; from = ctx.from || m?.chat || m?.from; sender = ctx.sender || m?.sender; reply = ctx.reply || m?.reply; config = ctx.config; }
-    if (!reply) reply = async (txt) => await sock.sendMessage(from, { text: txt }, { quoted: m });
-    const sub = (args[0] || "").toLowerCase();
-    const name = (sender || "").split("@")[0].split(":")[0] || "User";
 
-    // Sub-menus - .menu group / mute / media / tools / owner
-    if (sub === "group") return sendMenu(sock, from, m, reply, `┏━━━━━━━━━━━━━━━━━❍\n┃ 👥 *GROUP MENU*\n┃ ✧ *PRIME X MD*\n┗━━━━━━━━━━━━━━━━━❍\n┃\n┃ ├╼⟡ .leave [confirm] - Bot leaves\n┃ ├╼⟡ .lock - Lock group\n┃ ├╼⟡ .unlock - Unlock group\n┃ ├╼⟡ .open - Open group\n┃ ├╼⟡ .close - Close group\n┃ ├╼⟡ .promote @user - Make admin\n┃ ├╼⟡ .tagall [text] - Tag all\n┃ ├╼⟡ .revoke [confirm] - New link\n┃ ├╼⟡ .setname <name> - Group name\n┃ ├╼⟡ .setdesc <text> - Group desc\n┃ ├╼⟡ .setgcpfp - Group pic (reply image)\n┃ ├╼⟡ .statusmode warn/kick/delete/off\n┃ ├╼⟡ .welcome - Auto welcome info\n┃ └╼⟡ .goodbye - Auto goodbye info\n┗━━━━━━━━━━━━━━━━━❍`);
-    if (sub === "mute") return sendMenu(sock, from, m, reply, `┏━━━━━━━━━━━━━━━━━❍\n┃ 🔇 *MUTE MENU - 8*\n┃ ✧ *PRIME X MD*\n┗━━━━━━━━━━━━━━━━━❍\n┃\n┃ ├╼⟡ .mute @user [10m] - Mute\n┃ ├╼⟡ .unmute @user - Unmute\n┃ ├╼⟡ .mutelist - See muted\n┃ ├╼⟡ .mute warn @user - Warn (3 = auto mute 1h)\n┃ ├╼⟡ .mute unwarn @user - Clear warns\n┃ ├╼⟡ .mute warnlist - See warns\n┃ ├╼⟡ .mute kick on/off - Muted talk 3x = kick\n┃ └╼⟡ .mute delete on/off - Delete muted msgs\n┗━━━━━━━━━━━━━━━━━❍`);
-    if (sub === "media") return sendMenu(sock, from, m, reply, `┏━━━━━━━━━━━━━━━━━❍\n┃ 🎬 *MEDIA MENU*\n┃ ✧ *PRIME X MD*\n┗━━━━━━━━━━━━━━━━━❍\n┃\n┃ *MEDIA - 20*\n┃ ├╼⟡ .media yt <link> - YouTube video\n┃ ├╼⟡ .media ytmp3 <link> - YouTube audio\n┃ ├╼⟡ .media tiktok <link> - TikTok\n┃ ├╼⟡ .media ig <link> - Instagram\n┃ ├╼⟡ .media fb <link> - Facebook\n┃ ├╼⟡ .media twitter <link> - Twitter\n┃ ├╼⟡ .media song <name> - Song\n┃ ├╼⟡ .media image <name> - Image\n┃ ├╼⟡ .media wallpaper <name> - Wallpaper\n┃ ├╼⟡ .media sticker - Image to sticker\n┃ ├╼⟡ .media toimg - Sticker to image\n┃ ├╼⟡ .media tovideo - Sticker to video\n┃ ├╼⟡ .media toaudio - Video to audio\n┃ ├╼⟡ .media tovoice - Audio to voice note\n┃ ├╼⟡ .media meme <text> - Meme\n┃ ├╼⟡ .media gif <name> - GIF\n┃ ├╼⟡ .media mp3 <link> - MP3\n┃ ├╼⟡ .media mp4 <link> - MP4\n┃ ├╼⟡ .media qr <text> - QR\n┃ └╼⟡ .media screenshot <link> - Screenshot\n┃\n┃ *STICKER - 30*\n┃ ├╼⟡ .sticker - Reply image = sticker\n┃ ├╼⟡ .sticker cat / dog / anime / waifu\n┃ ├╼⟡ .sticker happy / sad / love / angry\n┃ ├╼⟡ .sticker hug / pat / dance / hello / bye\n┃ └╼⟡ .sticker meme / funny / cool / fire / random\n┃\n┃ *VIDEO - 30*\n┃ ├╼⟡ .video funny / cat / dog / anime\n┃ ├╼⟡ .video nature / space / ocean / city\n┃ ├╼⟡ .video football / dance / music / love\n┃ ├╼⟡ .video search <name> - Search video\n┃ └╼⟡ .video random - Random video\n┃\n┃ *REACTION - 30*\n┃ ├╼⟡ .reaction hug @user\n┃ ├╼⟡ .reaction pat / poke / dance @user\n┃ └╼⟡ .reaction laugh / cry / love @user\n┗━━━━━━━━━━━━━━━━━❍`);
-    if (sub === "tools") return sendMenu(sock, from, m, reply, `┏━━━━━━━━━━━━━━━━━❍\n┃ 🛠️ *TOOLS MENU - 30*\n┃ ✧ *PRIME X MD*\n┗━━━━━━━━━━━━━━━━━❍\n┃\n┃ ├╼⟡ .tools qr <text> - Make QR\n┃ ├╼⟡ .tools shorten <link> - Short link\n┃ ├╼⟡ .tools translate <text> - Translate\n┃ ├╼⟡ .tools calc 2+2 - Calculator\n┃ ├╼⟡ .tools weather Lagos - Weather\n┃ ├╼⟡ .tools screenshot <link> - Screenshot\n┃ ├╼⟡ .tools whois <domain> - Domain info\n┃ ├╼⟡ .tools ip <ip> - IP info\n┃ ├╼⟡ .tools password - Random password\n┃ ├╼⟡ .tools uuid - Random UUID\n┃ ├╼⟡ .tools base64 <text> - Encode\n┃ ├╼⟡ .tools unbase64 <code> - Decode\n┃ ├╼⟡ .tools binary <text> - To binary\n┃ ├╼⟡ .tools reverse <text> - Reverse\n┃ ├╼⟡ .tools upper <text> - UPPERCASE\n┃ ├╼⟡ .tools lower <text> - lowercase\n┃ ├╼⟡ .tools count <text> - Count chars\n┃ ├╼⟡ .tools time - Current time\n┃ ├╼⟡ .tools date - Current date\n┃ ├╼⟡ .tools currency 100 USD to NGN\n┃ ├╼⟡ .tools dictionary <word> - Meaning\n┃ ├╼⟡ .tools bible John 3:16 - Bible verse\n┃ ├╼⟡ .tools news - Latest news\n┃ ├╼⟡ .tools joke - Joke\n┃ ├╼⟡ .tools quote - Quote\n┃ ├╼⟡ .tools meme - Meme\n┃ ├╼⟡ .tools sticker - Image to sticker\n┃ ├╼⟡ .tools toimg - Sticker to image\n┃ ├╼⟡ .tools download <link> - Download image\n┃ └╼⟡ .tools poll <q> | Opt1 | Opt2 - Poll\n┗━━━━━━━━━━━━━━━━━❍`);
-    if (sub === "owner") return sendMenu(sock, from, m, reply, `┏━━━━━━━━━━━━━━━━━❍\n┃ 👑 *OWNER MENU - 40*\n┃ ✧ *PRIME X MD*\n┗━━━━━━━━━━━━━━━━━❍\n┃\n┃ ├╼⟡ .owner restart / shutdown / ping / uptime\n┃ ├╼⟡ .owner mode public/private\n┃ ├╼⟡ .owner broadcast / bgroup / bstatus\n┃ ├╼⟡ .owner setpp / setbio / setname / setprefix\n┃ ├╼⟡ .owner block / unblock / ban / unban / banlist\n┃ ├╼⟡ .owner join <link> / leave / allgroups / invite\n┃ ├╼⟡ .owner del / eval / exec / getsession / pair\n┃ ├╼⟡ .owner autoread / autostatus on/off\n┃ ├╼⟡ .owner stats / sendto / getpp / check / backup\n┃ ├╼⟡ .owner setowner / listowner / clearcache / status\n┃ ├╼⟡ .private - Only owner fit use bot\n┃ ├╼⟡ .public - Everybody fit use bot\n┃ ├╼⟡ .modest - Groups only, no DM, no fun\n┃ ├╼⟡ .mode public/private/modest - Set mode\n┃ ├╼⟡ .setpp - Set bot pic (reply image)\n┃ ├╼⟡ .addsudo @user - Add sudo\n┃ ├╼⟡ .desudo @user - Remove sudo\n┃ ├╼⟡ .listsudo - List sudo\n┃ ├╼⟡ .ownerprivacy show - Privacy settings\n┃ ├╼⟡ .ownerprivacy setup private/public/max\n┃ └╼⟡ .ownerprivacy allow 234... - Allow DM\n┗━━━━━━━━━━━━━━━━━❍`);
+    // Support both object-based and positional command loaders.
+    if (a && a.sock) {
+      ({ sock, m, args = [], from, sender, reply, config } = a);
+    } else {
+      sock = a;
+      m = b;
+      const ctx = c || {};
 
-    // ===== MAIN MENU =====
-    return sendMenu(sock, from, m, reply, `┏━━━━━━━━━━━━━━━━━❍
-┃ 🤖 *MAIN MENU*
-┃ ✧ * PARIME X MD*
-┃ 👋 Hi @${name}
-┗━━━━━━━━━━━━━━━━━❍
+      args = ctx.args || [];
+      from = ctx.from || m?.chat || m?.from;
+      sender = ctx.sender || m?.sender;
+      reply = ctx.reply;
+      config = ctx.config;
+    }
+
+    if (!sock || !from) return;
+
+    if (!reply) {
+      reply = async text =>
+        sock.sendMessage(from, { text }, { quoted: m });
+    }
+
+    const sub = String(args[0] || "").toLowerCase();
+    const name = String(sender || "")
+      .split("@")[0]
+      .split(":")[0] || "User";
+
+    // ═══════════════════════════════════════════════════════
+    // GROUP MENU
+    // ═══════════════════════════════════════════════════════
+
+    if (sub === "group") {
+      return sendMenu(sock, from, m, reply, `
+${header("GROUP MANAGEMENT", "👥")}
 ┃
-┃ *📋 MAIN*
-┃ ├╼⟡ .menu - This menu
-┃ ├╼⟡ .menu group - Group menu
-┃ ├╼⟡ .menu mute - Mute menu (8)
-┃ ├╼⟡ .menu media - Media menu
-┃ ├╼⟡ .menu tools - Tools menu (30)
-┃ └╼⟡ .menu owner - Owner menu (40)
+┃  *GROUP COMMANDS*
+${line(".leave [confirm]", "Leave group")}
+${line(".lock", "Lock group")}
+${line(".unlock", "Unlock group")}
+${line(".open", "Open group")}
+${line(".close", "Close group")}
+${line(".promote @user", "Promote member")}
+${line(".tagall [text]", "Tag all members")}
+${line(".revoke [confirm]", "Reset group link")}
+${line(".setname <name>", "Change group name")}
+${line(".setdesc <text>", "Change description")}
+${line(".setgcpfp", "Change group picture")}
+${line(".statusmode", "Configure status protection")}
+${line(".welcome", "Welcome settings")}
+${line(".goodbye", "Goodbye settings")}
+${end}
+${footer}`);
+    }
+
+    // ═══════════════════════════════════════════════════════
+    // MUTE MENU
+    // ═══════════════════════════════════════════════════════
+
+    if (sub === "mute") {
+      return sendMenu(sock, from, m, reply, `
+${header("MUTE MANAGEMENT", "🔇")}
 ┃
-┃ *👥 GROUP - 14*
-┃ ├╼⟡ .leave [confirm] - Bot leaves
-┃ ├╼⟡ .lock - Lock group
-┃ ├╼⟡ .unlock - Unlock group
-┃ ├╼⟡ .open - Open group
-┃ ├╼⟡ .close - Close group
-┃ ├╼⟡ .promote @user - Make admin
-┃ ├╼⟡ .tagall [text] - Tag all
-┃ ├╼⟡ .revoke [confirm] - New link
-┃ ├╼⟡ .setname <name> - Group name
-┃ ├╼⟡ .setdesc <text> - Group desc
-┃ ├╼⟡ .setgcpfp - Group pic
-┃ ├╼⟡ .statusmode warn/kick/delete/off
-┃ ├╼⟡ .welcome - Auto welcome info
-┃ └╼⟡ .goodbye - Auto goodbye info
+┃  *MUTE COMMANDS*
+${line(".mute @user [10m]", "Mute member")}
+${line(".unmute @user", "Unmute member")}
+${line(".mutelist", "View muted members")}
+${line(".mute warn @user", "Give warning")}
+${line(".mute unwarn @user", "Clear warnings")}
+${line(".mute warnlist", "View warning list")}
+${line(".mute kick on/off", "Enable mute kick")}
+${line(".mute delete on/off", "Delete muted messages")}
+${end}
+${footer}`);
+    }
+
+    // ═══════════════════════════════════════════════════════
+    // MEDIA MENU
+    // ═══════════════════════════════════════════════════════
+
+    if (sub === "media") {
+      return sendMenu(sock, from, m, reply, `
+${header("MEDIA CENTER", "🎬")}
 ┃
-┃ *🔇 MUTE - 8*
-┃ ├╼⟡ .mute @user [10m] - Mute
-┃ ├╼⟡ .unmute @user - Unmute
-┃ ├╼⟡ .mutelist - See muted
-┃ ├╼⟡ .mute warn @user - Warn (3 = auto mute)
-┃ ├╼⟡ .mute unwarn @user - Clear warns
-┃ ├╼⟡ .mute warnlist - See warns
-┃ ├╼⟡ .mute kick on/off - Muted talk 3x = kick
-┃ └╼⟡ .mute delete on/off - Delete muted msgs
+┃  *DOWNLOADS*
+${line(".media yt <link>", "YouTube video")}
+${line(".media ytmp3 <link>", "YouTube audio")}
+${line(".media tiktok <link>", "TikTok download")}
+${line(".media ig <link>", "Instagram download")}
+${line(".media fb <link>", "Facebook download")}
+${line(".media twitter <link>", "Twitter download")}
+${line(".media song <name>", "Search songs")}
+${line(".media image <name>", "Search images")}
+${line(".media wallpaper <name>", "Find wallpapers")}
+${line(".media mp3 <link>", "MP3 download")}
+${line(".media mp4 <link>", "MP4 download")}
+${line(".media gif <name>", "Search GIF")}
 ┃
-┃ *🎬 MEDIA - 20*
-┃ ├╼⟡ .media yt <link> - YouTube video
-┃ ├╼⟡ .media ytmp3 <link> - YouTube audio
-┃ ├╼⟡ .media tiktok <link> - TikTok
-┃ ├╼⟡ .media ig <link> - Instagram
-┃ ├╼⟡ .media fb <link> - Facebook
-┃ ├╼⟡ .media twitter <link> - Twitter
-┃ ├╼⟡ .media song <name> - Song
-┃ ├╼⟡ .media image <name> - Image
-┃ ├╼⟡ .media wallpaper <name> - Wallpaper
-┃ ├╼⟡ .media sticker - Image to sticker
-┃ ├╼⟡ .media toimg - Sticker to image
-┃ ├╼⟡ .media tovideo - Sticker to video
-┃ ├╼⟡ .media toaudio - Video to audio
-┃ ├╼⟡ .media tovoice - Audio to voice note
-┃ ├╼⟡ .media meme <text> - Meme
-┃ ├╼⟡ .media gif <name> - GIF
-┃ ├╼⟡ .media mp3 <link> - MP3
-┃ ├╼⟡ .media mp4 <link> - MP4
-┃ ├╼⟡ .media qr <text> - QR
-┃ └╼⟡ .media screenshot <link> - Screenshot
+┃  *MEDIA CONVERSION*
+${line(".media sticker", "Image to sticker")}
+${line(".media toimg", "Sticker to image")}
+${line(".media tovideo", "Sticker to video")}
+${line(".media toaudio", "Video to audio")}
+${line(".media tovoice", "Audio to voice note")}
+${line(".media meme <text>", "Create meme")}
+${line(".media qr <text>", "Generate QR")}
+${line(".media screenshot <link>", "Website screenshot")}
+${end}
+${footer}`);
+    }
+
+    // ═══════════════════════════════════════════════════════
+    // TOOLS MENU
+    // ═══════════════════════════════════════════════════════
+
+    if (sub === "tools") {
+      return sendMenu(sock, from, m, reply, `
+${header("UTILITY TOOLS", "🛠️")}
 ┃
-┃ *😎 STICKER - 30*
-┃ ├╼⟡ .sticker - Reply image = sticker
-┃ ├╼⟡ .sticker meme / cat / dog / anime / waifu
-┃ ├╼⟡ .sticker happy / sad / love / angry / laugh / cry
-┃ ├╼⟡ .sticker hug / pat / dance / hello / bye
-┃ ├╼⟡ .sticker goodmorning / goodnight / birthday
-┃ └╼⟡ .sticker funny / cool / fire / crown / food / random
+┃  *GENERAL TOOLS*
+${line(".tools qr <text>", "QR generator")}
+${line(".tools shorten <link>", "URL shortener")}
+${line(".tools translate <text>", "Translator")}
+${line(".tools calc 2+2", "Calculator")}
+${line(".tools weather Lagos", "Weather information")}
+${line(".tools screenshot <link>", "Website screenshot")}
+${line(".tools whois <domain>", "Domain information")}
+${line(".tools ip <ip>", "IP information")}
+${line(".tools password", "Password generator")}
+${line(".tools uuid", "UUID generator")}
 ┃
-┃ *🎬 VIDEO - 30*
-┃ ├╼⟡ .video funny / cat / dog / anime / nature
-┃ ├╼⟡ .video space / ocean / city / football / dance
-┃ ├╼⟡ .video music / motivation / love / sad / happy
-┃ ├╼⟡ .video car / bike / food / gaming / tech
-┃ ├╼⟡ .video science / animal / baby / wedding
-┃ ├╼⟡ .video travel / workout / cooking / magic
-┃ ├╼⟡ .video search <name> - Search video
-┃ └╼⟡ .video random - Random video
+┃  *TEXT UTILITIES*
+${line(".tools base64 <text>", "Encode text")}
+${line(".tools unbase64 <code>", "Decode text")}
+${line(".tools binary <text>", "Binary converter")}
+${line(".tools reverse <text>", "Reverse text")}
+${line(".tools upper <text>", "Uppercase")}
+${line(".tools lower <text>", "Lowercase")}
+${line(".tools count <text>", "Count characters")}
 ┃
-┃ *😀 REACTION - 30*
-┃ ├╼⟡ .reaction hug @user / pat / poke / highfive
-┃ ├╼⟡ .reaction wave / dance / laugh / cry / angry
-┃ ├╼⟡ .reaction smile / wink / clap / cheer / love
-┃ ├╼⟡ .reaction hello / bye / goodmorning / goodnight
-┃ └╼⟡ .reaction birthday / sorry / thankyou / slap / bonk
+┃  *INFORMATION*
+${line(".tools time", "Current time")}
+${line(".tools date", "Current date")}
+${line(".tools currency", "Currency conversion")}
+${line(".tools dictionary <word>", "Word definition")}
+${line(".tools bible John 3:16", "Bible verse")}
+${line(".tools news", "Latest news")}
+${line(".tools joke", "Random joke")}
+${line(".tools quote", "Inspirational quote")}
+${line(".tools meme", "Random meme")}
+${line(".tools poll", "Create a poll")}
+${end}
+${footer}`);
+    }
+
+    // ═══════════════════════════════════════════════════════
+    // OWNER MENU
+    // ═══════════════════════════════════════════════════════
+
+    if (sub === "owner") {
+      return sendMenu(sock, from, m, reply, `
+${header("OWNER CONTROL PANEL", "👑")}
 ┃
-┃ *🛠️ TOOLS - 30*
-┃ ├╼⟡ .tools qr <text> - Make QR
-┃ ├╼⟡ .tools shorten <link> - Short link
-┃ ├╼⟡ .tools translate <text> - Translate
-┃ ├╼⟡ .tools calc 2+2 - Calculator
-┃ ├╼⟡ .tools weather Lagos - Weather
-┃ ├╼⟡ .tools screenshot <link> - Screenshot
-┃ ├╼⟡ .tools whois <domain> - Domain info
-┃ ├╼⟡ .tools ip <ip> - IP info
-┃ ├╼⟡ .tools password - Random password
-┃ ├╼⟡ .tools uuid - Random UUID
-┃ ├╼⟡ .tools base64 / unbase64 / binary / reverse
-┃ ├╼⟡ .tools upper / lower / count / time / date
-┃ ├╼⟡ .tools currency 100 USD to NGN
-┃ ├╼⟡ .tools dictionary <word> / bible John 3:16
-┃ ├╼⟡ .tools joke / quote / meme / news
+┃  *BOT MANAGEMENT*
+${line(".owner restart", "Restart bot")}
+${line(".owner shutdown", "Shutdown bot")}
+${line(".owner ping", "Check response")}
+${line(".owner uptime", "Bot uptime")}
+${line(".owner mode", "Change bot mode")}
+${line(".owner stats", "Bot statistics")}
+${line(".owner backup", "Backup data")}
+${line(".owner clearcache", "Clear cache")}
+┃
+┃  *BROADCAST & PROFILE*
+${line(".owner broadcast", "Broadcast message")}
+${line(".owner bgroup", "Broadcast to groups")}
+${line(".owner bstatus", "Broadcast status")}
+${line(".owner setpp", "Change profile picture")}
+${line(".owner setbio", "Change biography")}
+${line(".owner setname", "Change bot name")}
+${line(".owner setprefix", "Change prefix")}
+┃
+┃  *SECURITY & ACCESS*
+${line(".owner block", "Block user")}
+${line(".owner unblock", "Unblock user")}
+${line(".owner ban", "Ban user")}
+${line(".owner unban", "Unban user")}
+${line(".owner banlist", "View ban list")}
+${line(".addsudo @user", "Add sudo")}
+${line(".desudo @user", "Remove sudo")}
+${line(".listsudo", "View sudo members")}
+${line(".setowner", "Configure owner")}
+┃
+┃  *SESSION & GROUPS*
+${line(".owner join <link>", "Join group")}
+${line(".owner leave", "Leave group")}
+${line(".owner allgroups", "List groups")}
+${line(".owner invite", "Invite information")}
+${line(".owner getsession", "Session management")}
+${line(".owner pair", "Pairing information")}
+┃
+┃  *PRIVACY*
+${line(".private", "Private mode")}
+${line(".public", "Public mode")}
+${line(".modest", "Group-only mode")}
+${line(".ownerprivacy show", "Privacy settings")}
+${line(".ownerprivacy setup", "Configure privacy")}
+${line(".ownerprivacy allow", "Allow DM")}
+${end}
+${footer}`);
+    }
+
+    // ═══════════════════════════════════════════════════════
+    // MAIN MENU
+    // ═══════════════════════════════════════════════════════
+
+    const menu = `
+╭━━━━━━━━━━━━━━━━━━━━━━━━━━╮
+┃  ⚡ *${BOT_NAME}*
+┃  👋 Welcome, @${name}
+┃  🚀 Premium WhatsApp Bot
+┃  👑 Developer: ${OWNER_NAME}
+╰━━━━━━━━━━━━━━━━━━━━━━━━━━╯
+
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃       *MAIN NAVIGATION*
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+┃
+${line(".menu", "Main menu")}
+${line(".menu group", "Group commands")}
+${line(".menu mute", "Mute commands")}
+${line(".menu media", "Media center")}
+${line(".menu tools", "Utility tools")}
+${line(".menu owner", "Owner control panel")}
+┃
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃       *GROUP MANAGEMENT*
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+┃
+${line(".leave [confirm]", "Leave group")}
+${line(".lock / .unlock", "Group restrictions")}
+${line(".open / .close", "Group permissions")}
+${line(".promote @user", "Promote member")}
+${line(".tagall [text]", "Tag all members")}
+${line(".revoke", "Reset group link")}
+${line(".setname / .setdesc", "Group settings")}
+${line(".setgcpfp", "Group profile picture")}
+${line(".statusmode", "Status protection")}
+${line(".welcome / .goodbye", "Member greetings")}
+┃
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃         *MUTE SYSTEM*
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+┃
+${line(".mute @user [10m]", "Mute member")}
+${line(".unmute @user", "Unmute member")}
+${line(".mutelist", "Muted members")}
+${line(".mute warn", "Warning system")}
+${line(".mute unwarn", "Clear warnings")}
+${line(".mute warnlist", "Warning records")}
+${line(".mute kick on/off", "Automatic kick")}
+${line(".mute delete on/off", "Message deletion")}
+┃
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃          *MEDIA HUB*
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+┃
+${line(".media yt / ytmp3", "YouTube downloads")}
+${line(".media tiktok", "TikTok downloads")}
+${line(".media ig / fb", "Social media downloads")}
+${line(".media twitter", "Twitter downloads")}
+${line(".media song <name>", "Song search")}
+${line(".media image <name>", "Image search")}
+${line(".media wallpaper", "Wallpapers")}
+${line(".media sticker", "Image to sticker")}
+${line(".media toimg", "Sticker to image")}
+${line(".media tovideo", "Sticker to video")}
+${line(".media toaudio", "Video to audio")}
+${line(".media tovoice", "Voice conversion")}
+${line(".media meme <text>", "Meme generator")}
+${line(".media gif <name>", "GIF search")}
+${line(".media mp3 / mp4", "Media conversion")}
+${line(".media qr <text>", "QR generator")}
+${line(".media screenshot", "Website screenshot")}
+┃
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃        *STICKER STUDIO*
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+┃
+${line(".sticker", "Convert image to sticker")}
+${line(".sticker cat / dog", "Animal stickers")}
+${line(".sticker anime / waifu", "Anime stickers")}
+${line(".sticker happy / sad", "Emotion stickers")}
+${line(".sticker love / angry", "Reaction stickers")}
+${line(".sticker hug / pat / dance", "Action stickers")}
+${line(".sticker hello / bye", "Greeting stickers")}
+${line(".sticker meme / funny", "Meme stickers")}
+${line(".sticker cool / fire / crown", "Special stickers")}
+${line(".sticker random", "Random sticker")}
+┃
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃         *VIDEO HUB*
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+┃
+${line(".video funny / cat / dog", "Funny videos")}
+${line(".video anime / nature", "Entertainment")}
+${line(".video space / ocean / city", "Nature videos")}
+${line(".video football / dance", "Sports and dance")}
+${line(".video music / motivation", "Music and motivation")}
+${line(".video love / sad / happy", "Emotion videos")}
+${line(".video car / bike / gaming", "Lifestyle videos")}
+${line(".video science / tech", "Technology videos")}
+${line(".video travel / cooking", "Lifestyle")}
+${line(".video search <name>", "Search videos")}
+${line(".video random", "Random video")}
+┃
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃        *REACTION HUB*
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+┃
+${line(".reaction hug @user", "Send a hug")}
+${line(".reaction pat / poke", "Friendly reactions")}
+${line(".reaction highfive / wave", "Social reactions")}
+${line(".reaction dance / laugh", "Funny reactions")}
+${line(".reaction cry / angry", "Emotions")}
+${line(".reaction smile / wink", "Expressions")}
+${line(".reaction clap / cheer", "Celebrations")}
+${line(".reaction love / hello", "Friendly actions")}
+${line(".reaction bye / sorry", "Social messages")}
+${line(".reaction birthday", "Birthday reaction")}
+┃
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃         *TOOLS CENTER*
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+┃
+${line(".tools qr <text>", "QR generator")}
+${line(".tools shorten <link>", "URL shortener")}
+${line(".tools translate <text>", "Translation")}
+${line(".tools calc <math>", "Calculator")}
+${line(".tools weather <city>", "Weather")}
+${line(".tools screenshot <link>", "Screenshot")}
+${line(".tools whois <domain>", "Domain lookup")}
+${line(".tools ip <address>", "IP lookup")}
+${line(".tools password / uuid", "Generators")}
+${line(".tools base64 / unbase64", "Text encoding")}
+${line(".tools binary / reverse", "Text conversion")}
+${line(".tools upper / lower / count", "Text utilities")}
+${line(".tools time / date", "Date and time")}
+${line(".tools currency", "Currency converter")}
+${line(".tools dictionary", "Dictionary")}
+${line(".tools bible", "Bible verses")}
+${line(".tools news / joke / quote", "Information")}
+${line(".tools meme / sticker / toimg", "Media tools")}
+${line(".tools download / poll", "Extra utilities")}
+┃
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃       *OWNER CONTROL*
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+┃
+${line(".owner help", "Owner command guide")}
+${line(".private / .public", "Bot visibility")}
+${line(".modest / .mode", "Bot operating mode")}
+${line(".setpp", "Change bot picture")}
+${line(".addsudo / .desudo", "Sudo management")}
+${line(".listsudo", "Sudo list")}
+${line(".ownerprivacy show", "Privacy information")}
+${line(".ownerprivacy setup", "Privacy configuration")}
+┃
+╭━━━━━━━━━━━━━━━━━━━━━━━━━━╮
+┃  💎 *PRIME MD EXPERIENCE*
+┃
+┃  📌 Use .menu followed by a category
+┃  📌 Example: .menu group
+┃  📌 Example: .menu media
+┃
+┃  ⚡ *YOUR BOT. YOUR CONTROL.*
+┃  👑 *${OWNER_NAME}*
+┃  ${FOOTER}
+╰━━━━━━━━━━━━━━━━━━━━━━━━━━╯
+`;
+
+    return sendMenu(sock, from, m, reply, menu);
+  }
+};
 ┃ ├╼⟡ .tools sticker / toimg / download / poll
 ┃ └╼⟡ .tools list - Full list
 ┃
