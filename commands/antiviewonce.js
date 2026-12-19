@@ -1,9 +1,17 @@
 const fs = require("fs");
 const path = require("path");
+const { downloadContentFromMessage } = require("@whiskeysockets/baileys");
 
 const DIR = path.join(__dirname, "..", "database");
 
 function digits(v) { return String(v || "").split(":")[0].replace(/\D/g, ""); }
+function clean(v) { return String(v || "").split(":")[0].split("@")[0]; }
+function toJid(v) {
+  const c = clean(v);
+  if (!c) return null;
+  if (String(v).includes("@lid")) return c + "@lid";
+  return c + "@s.whatsapp.net";
+}
 function getBotId(sock, fallback) {
   return digits(fallback || sock?.sessionBotId || sock?.__antiviewonceBotId || sock?.user?.id || sock?.user?.lid);
 }
@@ -12,6 +20,42 @@ function load(botId) {
   try { const f = getFile(botId); if (!fs.existsSync(f)) return {}; return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return {}; }
 }
 function save(botId, data) { fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(getFile(botId), JSON.stringify(data, null, 2)); }
+
+// ✅ Unwrap ephemeral -> viewOnce -> inner
+function extractViewOnce(m) {
+  const msg = m.message || {};
+  const candidates = [
+    msg,
+    msg.ephemeralMessage?.message,
+    msg.viewOnceMessage,
+    msg.viewOnceMessageV2,
+    msg.ephemeralMessage?.message?.viewOnceMessage,
+    msg.ephemeralMessage?.message?.viewOnceMessageV2,
+  ];
+  for (const c of candidates) {
+    if (!c) continue;
+    const vo = c.viewOnceMessage || c.viewOnceMessageV2 || c.viewOnceMessageV2Extension;
+    if (vo?.message) return vo.message;
+    // Already inner (e.g. ephemeral -> viewOnce already unwrapped)
+    if (c.imageMessage || c.videoMessage || c.audioMessage) {
+      // Only if parent was viewOnce - check by caller, handled below
+    }
+  }
+  // Direct: ephemeral -> viewOnce
+  const direct = msg.ephemeralMessage?.message?.viewOnceMessage?.message
+    || msg.ephemeralMessage?.message?.viewOnceMessageV2?.message
+    || msg.viewOnceMessage?.message
+    || msg.viewOnceMessageV2?.message
+    || msg.viewOnceMessageV2Extension?.message;
+  return direct || null;
+}
+
+async function downloadMedia(mediaMsg, type) {
+  let buffer = Buffer.from([]);
+  const stream = await downloadContentFromMessage(mediaMsg, type);
+  for await (const chunk of stream) buffer = Buffer.concat([buffer, chunk]);
+  return buffer;
+}
 
 function attachEngine(sock, config) {
   if (config) {
@@ -24,7 +68,7 @@ function attachEngine(sock, config) {
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     try {
-      if (type !== 'notify') return;
+      if (type !== 'notify' && type !== 'append') return;
       for (const m of messages) {
         try {
           if (!m?.message) continue;
@@ -32,10 +76,8 @@ function attachEngine(sock, config) {
           const from = m.key.remoteJid;
           if (!from) continue;
 
-          // ===== DETECT VIEW ONCE =====
-          const msg = m.message;
-          const vo = msg.viewOnceMessage || msg.viewOnceMessageV2 || msg.viewOnceMessageV2Extension;
-          if (!vo) continue;
+          const inner = extractViewOnce(m);
+          if (!inner) continue;
 
           const botId = getBotId(sock);
           if (!botId) continue;
@@ -43,46 +85,41 @@ function attachEngine(sock, config) {
           const setting = db[from] || db["global"];
           if (!setting?.enabled) continue;
 
-          const sender = m.key.participant || from;
-          const senderNum = digits(sender);
-          const inner = vo.message || {};
+          const senderRaw = m.key.participant || from;
+          const senderJid = toJid(senderRaw);
+          const senderNum = digits(senderRaw);
+          if (senderNum === digits(sock.user?.id) || senderNum === digits(sock.user?.lid)) continue;
+
           const isImage = !!inner.imageMessage;
           const isVideo = !!inner.videoMessage;
           const isAudio = !!inner.audioMessage;
-          if (!isImage && !isVideo && !isAudio) continue;
+          const isSticker = !!inner.stickerMessage;
+          if (!isImage && !isVideo && !isAudio && !isSticker) continue;
 
           const caption = inner.imageMessage?.caption || inner.videoMessage?.caption || "";
 
           try {
-            const { downloadContentFromMessage } = await import("@whiskeysockets/baileys");
-            let buffer = Buffer.from([]);
-            const mediaMsg = inner.imageMessage || inner.videoMessage || inner.audioMessage;
-            const mediaType = isImage ? "image" : isVideo ? "video" : "audio";
-            const stream = await downloadContentFromMessage(mediaMsg, mediaType);
-            for await (const chunk of stream) buffer = Buffer.concat([buffer, chunk]);
+            const mediaMsg = inner.imageMessage || inner.videoMessage || inner.audioMessage || inner.stickerMessage;
+            const mediaType = isImage ? "image" : isVideo ? "video" : isAudio ? "audio" : "sticker";
+            const buffer = await downloadMedia(mediaMsg, mediaType);
 
-            let report = `╭─❏ 「 ANTI-VIEWONCE 👁️ 」
-│
-│ 👀 @${senderNum} sent View Once!
-│ 📝 Type: ${isImage ? "🖼️ Image" : isVideo ? "🎥 Video" : "🎵 Audio"}
-│ 💬 Caption: ${caption || "No caption"}
-│
-╰───────────────
-> © Powered By PRIME MD ⚡`;
+            let report = `╭─❏ 「 ANTI-VIEWONCE 👁️ 」\n│\n│ 👀 @${senderNum} sent View Once!\n│ 📝 Type: ${isImage ? "🖼️ Image" : isVideo ? "🎥 Video" : isAudio ? "🎵 Audio" : "😀 Sticker"}\n│ 💬 Caption: ${caption || "No caption"}\n│\n╰───────────────\n> © Powered By PRIME MD ⚡`;
 
             if (from.endsWith("@g.us")) {
-              await sock.sendMessage(from, { text: report, mentions: [sender] });
-              if (isImage) await sock.sendMessage(from, { image: buffer, caption: `🖼️ View Once Image from @${senderNum}`, mentions: [sender] });
-              if (isVideo) await sock.sendMessage(from, { video: buffer, caption: `🎥 View Once Video from @${senderNum}`, mentions: [sender] });
+              await sock.sendMessage(from, { text: report, mentions: [senderJid] });
+              if (isImage) await sock.sendMessage(from, { image: buffer, caption: `🖼️ View Once Image from @${senderNum}`, mentions: [senderJid] });
+              if (isVideo) await sock.sendMessage(from, { video: buffer, caption: `🎥 View Once Video from @${senderNum}`, mentions: [senderJid] });
               if (isAudio) await sock.sendMessage(from, { audio: buffer, mimetype: "audio/mp4", ptt: true });
+              if (isSticker) await sock.sendMessage(from, { sticker: buffer });
             } else {
-              // DM - send to owner
-              const owner = config?.mainOwner?.[0] || process.env.MAIN_OWNER;
-              const target = owner ? owner.replace(/[^0-9]/g, "") + "@s.whatsapp.net" : from;
-              await sock.sendMessage(target, { text: report });
-              if (isImage) await sock.sendMessage(target, { image: buffer, caption: `🖼️ View Once Image from @${senderNum}` });
-              if (isVideo) await sock.sendMessage(target, { video: buffer, caption: `🎥 View Once Video from @${senderNum}` });
+              const cfg = sock.__antiviewonceConfig || config || {};
+              const owner = cfg.mainOwner?.[0] || process.env.MAIN_OWNER || process.env.OWNER_NUMBER;
+              const target = owner ? digits(owner) + "@s.whatsapp.net" : from;
+              await sock.sendMessage(target, { text: report, mentions: [senderJid] });
+              if (isImage) await sock.sendMessage(target, { image: buffer, caption: `🖼️ View Once Image from @${senderNum}`, mentions: [senderJid] });
+              if (isVideo) await sock.sendMessage(target, { video: buffer, caption: `🎥 View Once Video from @${senderNum}`, mentions: [senderJid] });
               if (isAudio) await sock.sendMessage(target, { audio: buffer, mimetype: "audio/mp4", ptt: true });
+              if (isSticker) await sock.sendMessage(target, { sticker: buffer });
             }
           } catch (e) { console.log("[ANTIVIEWONCE Download failed]", e.message); }
         } catch (e) { console.log("[ANTIVIEWONCE ERROR]", e.message); }
@@ -120,7 +157,8 @@ module.exports = {
       let isAdmin = isOwner;
       try {
         const meta = await sock.groupMetadata(from);
-        const user = meta.participants.find(p => p.id.includes(sender) || sender.includes(p.id.split("@")[0].split(":")[0]));
+        const userNum = clean(sender);
+        const user = meta.participants.find(p => clean(p.id) === userNum || clean(p.lid) === userNum);
         if (user?.admin === "admin" || user?.admin === "superadmin") isAdmin = true;
       } catch {}
       if (!isAdmin) return reply("⛔ Only group admins can configure antiviewonce.");
