@@ -2,9 +2,18 @@ const fs = require("fs");
 const path = require("path");
 
 const DIR = path.join(__dirname, "..", "database");
-const LINK_REGEX = /(https?:\/\/|www\.|chat\.whatsapp\.com\/|wa\.me\/|t\.me\/|discord\.gg\/|instagram\.com\/|facebook\.com\/|youtube\.com\/|youtu\.be\/|\bot.py\|tiktok\.com\/)/i;
+
+// ✅ FIXED REGEX - no \b bug, no \| bug
+const LINK_REGEX = /(https?:\/\/|www\.|chat\.whatsapp\.com\/|wa\.me\/|t\.me\/|discord\.gg\/|discord\.com\/invite\/|instagram\.com\/|facebook\.com\/|fb\.gg\/|youtube\.com\/|youtu\.be\/|tiktok\.com\/|twitter\.com\/|x\.com\/|t\.co\/|bit\.ly\/|tinyurl\.com\/)/i;
 
 function digits(v) { return String(v || "").split(":")[0].replace(/\D/g, ""); }
+function clean(v) { return String(v || "").split(":")[0].split("@")[0]; }
+function toJid(v) {
+  const c = clean(v);
+  if (!c) return null;
+  if (String(v).includes("@lid")) return c + "@lid";
+  return c + "@s.whatsapp.net";
+}
 
 function getSenderIds(m, sender) {
   const s = new Set();
@@ -34,12 +43,9 @@ function isAnyOwner(sock, m, sender, config) {
   return isPairedOwner(sock, ids) || isMainOwner(ids, config);
 }
 
-// ✅ FIX: Use SAME botId as sessionManager - sessionBotId / config.botId first, sock.user.id last
-// sessionManager passes botId = session.botId (real paired phone). That is the file name for ALL per-session files.
 function getBotId(sock, fallback) {
   return digits(fallback || sock?.sessionBotId || sock?.__antilinkBotId || sock?.user?.id || sock?.user?.lid);
 }
-
 function getFile(botId) { return path.join(DIR, `antilink_${botId}.json`); }
 function load(botId) {
   try { const f = getFile(botId); if (!fs.existsSync(f)) return {}; return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return {}; }
@@ -71,13 +77,16 @@ function isAllowed(text, allowlist = []) {
   const t = text.toLowerCase();
   return allowlist.some(w => t.includes(String(w).toLowerCase()));
 }
+
+// ✅ FIXED: unwrap ephemeral / viewOnce / edited / poll etc
 function getText(m) {
-  const msg = m.message || {};
-  return msg.conversation || msg.extendedTextMessage?.text || msg.imageMessage?.caption || msg.videoMessage?.caption || msg.documentMessage?.caption || msg.viewOnceMessage?.message?.imageMessage?.caption || msg.viewOnceMessage?.message?.videoMessage?.caption || msg.viewOnceMessageV2?.message?.imageMessage?.caption || msg.viewOnceMessageV2?.message?.videoMessage?.caption || "";
+  let msg = m.message || {};
+  // unwrap wrappers
+  msg = msg.ephemeralMessage?.message || msg.viewOnceMessage?.message || msg.viewOnceMessageV2?.message || msg.editedMessage?.message || msg;
+  return msg.conversation || msg.extendedTextMessage?.text || msg.imageMessage?.caption || msg.videoMessage?.caption || msg.documentMessage?.caption || msg.pollCreationMessage?.name || "";
 }
 
 function attachEngine(sock, config) {
-  // ✅ FIX: Always update config + botId, even if already attached. Don't return before updating.
   if (config) {
     sock.__antilinkConfig = config;
     const b = digits(config.botId || config.sessionNumber);
@@ -88,7 +97,7 @@ function attachEngine(sock, config) {
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     try {
-      if (type !== 'notify') return;
+      if (type !== 'notify' && type !== 'append') return;
       for (const m of messages) {
         try {
           if (!m?.message) continue;
@@ -100,7 +109,6 @@ function attachEngine(sock, config) {
           const sender = m.key.participant || m.key.remoteJid;
           const senderIds = getSenderIds(m, sender);
           const me = digits(sender);
-          // ✅ Same botId as execute() - sessionBotId first
           const botId = getBotId(sock);
           if (!botId) continue;
           const db = load(botId);
@@ -116,7 +124,7 @@ function attachEngine(sock, config) {
           if (isAllowed(text, setting.allowlist || [])) continue;
           try { const code = await sock.groupInviteCode(from); if (code && text.includes(code)) continue; } catch {}
           const offenderP = metadata?.participants?.find(p => { const pIds = getAllParticipantIds(p); for (const id of senderIds) if (pIds.has(id)) return true; return false; });
-          const offenderJid = offenderP?.id || m.key.participant || (me + "@s.whatsapp.net");
+          const offenderJid = offenderP?.id || toJid(m.key.participant) || (me + "@s.whatsapp.net");
           const mode = setting.mode || "delete";
           if (!botAdmin) {
             const warnFile = path.join(DIR, `antilink_nobotadmin_${botId}.json`);
@@ -175,7 +183,6 @@ module.exports = {
     let isSenderAdmin = false; for (const id of senderIds) if (admins.has(id)) isSenderAdmin = true;
     if (!isSenderAdmin && !isAnyOwner(sock, m, sender, config)) return reply("⛔ Only group admins and bot owners can configure this.");
     const youAdmin = m?.isAdmin === true || [...senderIds].some(id => admins.has(id));
-    // ✅ FIX: Use number / config.botId passed from sessionManager, NOT sock.user.id alone
     const botId = getBotId(sock, number || config?.botId || config?.sessionNumber);
     if (!botId) return reply("❌ Bot not ready yet, try again in 5 seconds.");
     const db = load(botId);
