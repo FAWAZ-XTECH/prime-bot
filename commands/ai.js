@@ -1,15 +1,14 @@
 // Get FREE key: https://console.groq.com/keys
 // In .env: GROQ_API_KEY=gsk_xxxxxxxx
-// Model: openai/gpt-oss-120b (FREE + Available on Groq 2026)
 
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
-// ✅ CHANGED - Old model was deprecated
-// Try in order: gpt-oss-120b -> llama-3.1-8b-instant -> llama-4-scout
+
+// ✅ UPDATED 2026 - Only models wey still dey work on Groq
 const MODELS = [
   process.env.GROQ_MODEL || "openai/gpt-oss-120b",
+  "openai/gpt-oss-20b",
   "llama-3.1-8b-instant",
-  "meta-llama/llama-4-scout-17b-16e-instruct",
-  "openai/gpt-oss-20b"
+  "llama-3.3-70b-versatile"
 ];
 
 async function groqAsk(prompt, system = "You are PRIME MD, a helpful WhatsApp bot. Reply short, fun, with emojis. Max 500 words.") {
@@ -19,6 +18,8 @@ async function groqAsk(prompt, system = "You are PRIME MD, a helpful WhatsApp bo
   let lastError = "";
   for (const MODEL of MODELS) {
     try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 30000); // 30s timeout
       const res = await fetch(GROQ_URL, {
         method: "POST",
         headers: { "Authorization": `Bearer ${key}`, "Content-Type": "application/json" },
@@ -30,16 +31,23 @@ async function groqAsk(prompt, system = "You are PRIME MD, a helpful WhatsApp bo
           ],
           temperature: 0.7,
           max_tokens: 1000
-        })
+        }),
+        signal: ctrl.signal
       });
+      clearTimeout(timer);
       const data = await res.json();
       if (data.error) {
         lastError = data.error.message;
         console.log(`[GROQ] ${MODEL} failed: ${lastError} - trying next...`);
-        continue; // Try next model
+        // If na rate limit, wait small before next
+        if (String(lastError).toLowerCase().includes("rate")) await new Promise(r => setTimeout(r, 2000));
+        continue;
       }
       return data.choices?.[0]?.message?.content || "No reply.";
-    } catch (e) { lastError = e.message; continue; }
+    } catch (e) {
+      lastError = e.name === "AbortError" ? "Timeout (30s)" : e.message;
+      continue;
+    }
   }
   throw new Error(lastError || "All Groq models failed");
 }
@@ -52,29 +60,40 @@ module.exports = {
   ownerOnly: false,
   mainOwnerOnly: false,
 
-  async execute({ sock, m, from, args, reply, prefix }) {
+  async execute({ sock, m, from, args, reply, prefix, command }) {
     const pfx = prefix || ".";
-    const body = (m.message?.conversation || m.message?.extendedTextMessage?.text || "").toLowerCase();
-    let cmd = (args[0] || "").toLowerCase();
-    let rest = args.slice(1);
-    const alias = body.split(" ")[0].replace(/^[.!]/, "");
-    const all = ["groq", "gpt", "chatgpt", "ask", "summarize", "translate", "code", "story", "joke", "roast"];
-    if (all.includes(alias)) { cmd = alias; rest = args; }
-    else if (args.length && all.includes(args[0].toLowerCase())) { cmd = args[0].toLowerCase(); rest = args.slice(1); }
-    if (!cmd) cmd = "menu";
 
     if (!process.env.GROQ_API_KEY) {
       return reply(`❌ *GROQ KEY MISSING*\n\n1. Go: https://console.groq.com/keys\n2. Create FREE key\n3. In .env add:\nGROQ_API_KEY=gsk_xxxx\n4. Restart bot\n\nFree: 14,400 requests/day`);
     }
+
+    // ✅ FIXED: Use command wey user actually type, no be body parsing
+    // .ai ask hello -> command=ai, args=[ask,hello]
+    // .ask hello -> command=ask, args=[hello]
+    // .ai summarize text -> command=ai, args=[summarize,text]
+    let cmd = (command || "ai").toLowerCase();
+    let rest = [...args];
+    const subCmds = ["summarize", "translate", "code", "story", "joke", "roast", "ask", "gpt", "groq", "ai", "chatgpt"];
+
+    if (cmd === "ai" && rest.length && subCmds.includes(rest[0].toLowerCase())) {
+      cmd = rest[0].toLowerCase();
+      rest = rest.slice(1);
+    }
+    // .ai alone -> menu, .ai hello -> chat
+    if (["ai", "gpt", "groq", "chatgpt", "ask"].includes(cmd) && !rest.length && cmd === "ai") {
+      // will show menu below if no query
+    }
+
+    if (cmd === "ai" && !rest.length) cmd = "menu";
 
     if (cmd === "menu") {
       return reply(`🤖 *AI - GROQ - 10 CMDS*\n\n1. ai <question> - Chat AI\n2. ask <question> - Same as ai\n3. summarize <text> - Summarize\n4. translate <text> to French - Translate\n5. code <task> - Write code\n6. story <topic> - Story\n7. joke - Random joke\n8. roast <name> - Friendly roast\n9. gpt <question> - Chat AI\n10. groq <question> - Chat AI\n\nUse: ${pfx}ai What is Nigeria?\n⚡ PRIME MD | Model: openai/gpt-oss-120b`);
     }
 
     try {
-      const q = rest.join(" ");
+      const q = rest.join(" ").trim();
 
-      if (["ai", "ask", "gpt", "groq"].includes(cmd)) {
+      if (["ai", "ask", "gpt", "groq", "chatgpt"].includes(cmd)) {
         if (!q) return reply("Usage: .ai What is Nigeria?");
         await reply("⏳ Thinking...");
         const ans = await groqAsk(q);
@@ -105,6 +124,7 @@ module.exports = {
         return reply(`📖 *STORY*\n\n${ans}`);
       }
       if (cmd === "joke") {
+        await reply("⏳ Thinking of joke...");
         const ans = await groqAsk("Tell one short funny joke, clean, Nigerian style if possible.", "You are funny.");
         return reply(`😂 *JOKE*\n\n${ans}`);
       }
