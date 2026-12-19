@@ -54,7 +54,7 @@ module.exports = {
 
     const sub = (args[0] || "list").toLowerCase();
     const text = args.slice(1).join(" ");
-    const list = `┏━━━━━━━━━━━━━━━━━❍\n┃ 🤖 *AI MENU - 30 CMDS*\n┃ ✧ *FACELESS X MD - GROQ*\n┗━━━━━━━━━━━━━━━━━❍\n┃\n┃ *💬 CHAT*\n┃ ├╼⟡ .ai ai <q>\n┃ ├╼⟡ .ai gpt <q>\n┃ ├╼⟡ .ai chat <q>\n┃ ├╼⟡ .ai ask <q>\n┃ ├╼⟡ .ai explain <topic>\n┃\n┃ *✍️ WRITE*\n┃ ├╼⟡ .ai story <topic>\n┃ ├╼⟡ .ai poem <topic>\n┃ ├╼⟡ .ai essay <topic>\n┃ ├╼⟡ .ai caption <topic>\n┃ ├╼⟡ .ai letter <topic>\n┃ ├╼⟡ .ai email <topic>\n┃ ├╼⟡ .ai cv <name>\n┃ ├╼⟡ .ai business <idea>\n┃\n┃ *💻 CODE*\n┃ ├╼⟡ .ai code <task>\n┃ ├╼⟡ .ai debug <code>\n┃ ├╼⟡ .ai summarize <text>\n┃ ├╼⟡ .ai translate2 <text>\n┃\n┃ *🎉 FUN AI*\n┃ ├╼⟡ .ai roast2 @user\n┃ ├╼⟡ .ai pickup\n┃ ├╼⟡ .ai song2 <topic>\n┃ ├╼⟡ .ai rap <topic>\n┃ ├╼⟡ .ai joke2\n┃\n┃ *🧠 HELP*\n┃ ├╼⟡ .ai advice <topic>\n┃ ├╼⟡ .ai idea <topic>\n┃ ├╼⟡ .ai name <topic>\n┃ ├╼⟡ .ai quiz <topic>\n┃ ├╼⟡ .ai test <topic>\n┃ ├╼⟡ .ai tutor <topic>\n┃\n┃ *🖼️ IMAGE PROMPT (text only)*\n┃ ├╼⟡ .ai imagine <prompt> - Describe image\n┃ └╼⟡ .ai image <prompt> - Describe image\n┗━━━━━━━━━━━━━━━━━❍\n┃ ⚠️ .ai imagine NO generate real image - only write prompt for image generator\n┗━━━━━━━━━━━━━━━━━❍`;
+    const list = `┏━━━━━━━━━━━━━━━━━❍\n┃ 🤖 *AI MENU - 30 CMDS*\n┃ ✧ *PRIME X MD - GROQ*\n┗━━━━━━━━━━━━━━━━━❍\n┃\n┃ *💬 CHAT*\n┃ ├╼⟡ .ai ai <q>\n┃ ├╼⟡ .ai gpt <q>\n┃ ├╼⟡ .ai chat <q>\n┃ ├╼⟡ .ai ask <q>\n┃ ├╼⟡ .ai explain <topic>\n┃\n┃ *✍️ WRITE*\n┃ ├╼⟡ .ai story <topic>\n┃ ├╼⟡ .ai poem <topic>\n┃ ├╼⟡ .ai essay <topic>\n┃ ├╼⟡ .ai caption <topic>\n┃ ├╼⟡ .ai letter <topic>\n┃ ├╼⟡ .ai email <topic>\n┃ ├╼⟡ .ai cv <name>\n┃ ├╼⟡ .ai business <idea>\n┃\n┃ *💻 CODE*\n┃ ├╼⟡ .ai code <task>\n┃ ├╼⟡ .ai debug <code>\n┃ ├╼⟡ .ai summarize <text>\n┃ ├╼⟡ .ai translate2 <text>\n┃\n┃ *🎉 FUN AI*\n┃ ├╼⟡ .ai roast2 @user\n┃ ├╼⟡ .ai pickup\n┃ ├╼⟡ .ai song2 <topic>\n┃ ├╼⟡ .ai rap <topic>\n┃ ├╼⟡ .ai joke2\n┃\n┃ *🧠 HELP*\n┃ ├╼⟡ .ai advice <topic>\n┃ ├╼⟡ .ai idea <topic>\n┃ ├╼⟡ .ai name <topic>\n┃ ├╼⟡ .ai quiz <topic>\n┃ ├╼⟡ .ai test <topic>\n┃ ├╼⟡ .ai tutor <topic>\n┃\n┃ *🖼️ IMAGE PROMPT (text only)*\n┃ ├╼⟡ .ai imagine <prompt> - Describe image\n┃ └╼⟡ .ai image <prompt> - Describe image\n┗━━━━━━━━━━━━━━━━━❍\n┃ ⚠️ .ai imagine NO generate real image - only write prompt for image generator\n┗━━━━━━━━━━━━━━━━━❍`;
 
     if (sub === "list" || sub === "help") return reply(list);
     if (!text && !["pickup", "joke2"].includes(sub)) return reply(`Usage: .ai ${sub} <your text>\n\n${list}`);
@@ -93,7 +93,7 @@ module.exports = {
 
       const out = await groq(prompt, system);
       if (sub === "imagine" || sub === "image") return reply(`🖼️ *IMAGE PROMPT (text only)*\n\n${out}\n\n⚠️ Copy this prompt to an image generator to get real image.`);
-      return reply(`🤖 *FACELESS X AI*\n\n${out}`);
+      return reply(`🤖 *PRIME X AI*\n\n${out}`);
     } catch (e) {
       console.log("[GROQ ERROR]", e.response?.data || e.message);
       if (e.message === "INVALID_GROQ_KEY") return reply("❌ Groq key invalid. Get new key at console.groq.com, put in .env, restart.");
