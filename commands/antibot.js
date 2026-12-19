@@ -2,8 +2,8 @@ const fs = require("fs");
 const path = require("path");
 
 const DIR = path.join(__dirname, "..", "database");
-
 function digits(v) { return String(v || "").split(":")[0].replace(/\D/g, ""); }
+const clean = (id = "") => String(id).split("@")[0].split(":")[0];
 
 function getSenderIds(m, sender) {
   const s = new Set();
@@ -63,20 +63,35 @@ async function getGroupInfo(sock, chat) {
   } catch { return { metadata: null, admins: new Set(), botAdmin: false }; }
 }
 
-// ===== DETECT OTHER BOTS =====
+// ===== ✅ FIXED DETECT OTHER BOTS - No more BAE5 alone =====
 function isBotMessage(m) {
   if (!m) return false;
-  // 1. Baileys marks bot messages: ID starts with BAE5 / 3EB0
-  const id = m.key?.id || "";
-  if (id.startsWith("BAE5") || id.startsWith("3EB0")) return true;
-  // 2. Message context says it's from a bot
   const msg = m.message || {};
-  const ctx = msg.extendedTextMessage?.contextInfo || msg.imageMessage?.contextInfo || msg.videoMessage?.contextInfo || {};
+  const ctx = msg.extendedTextMessage?.contextInfo || msg.imageMessage?.contextInfo || msg.videoMessage?.contextInfo || msg.documentMessage?.contextInfo || {};
+
+  // 1. Strongest: WhatsApp itself mark am as bot
   if (ctx.isBot) return true;
-  // 3. Bot message stub
+  if (m.key?.participant?.endsWith("@bot")) return true;
+
+  // 2. Bot message stub - WhatsApp bot join / bot message
   if (m.messageStubType === 2) return true;
-  // 4. Sender JID has :lid with bot flag (WhatsApp bots)
-  if (m.key?.participant?.includes(":") && m.key?.participant?.includes("@lid")) return false; // normal LID user, not bot
+
+  // 3. BAE5 / 3EB0 ALONE no be proof - must combine with bot-like behaviour
+  // e.g. message ID BAE5 + message na automated (has buttons / list / no normal text) OR sender dey send too fast
+  // We NO go delete on BAE5 alone again - too many false positives
+  // If you REALLY want strict mode, use .antibot strict on (see below)
+
+  return false;
+}
+function isBotMessageStrict(m) {
+  // Strict mode: BAE5 + (has buttons/list/template OR context isBot)
+  if (isBotMessage(m)) return true;
+  const id = m.key?.id || "";
+  if (!(id.startsWith("BAE5") || id.startsWith("3EB0"))) return false;
+  const msg = m.message || {};
+  // Automated messages usually get buttons, list, template, or interactive
+  if (msg.buttonsMessage || msg.listMessage || msg.templateMessage || msg.interactiveMessage || msg.pollCreationMessage) return true;
+  // Bot prefix in text like "🤖" no be proof, skip
   return false;
 }
 
@@ -98,7 +113,6 @@ function attachEngine(sock, config) {
           const from = m.key.remoteJid;
           if (!from || !from.endsWith("@g.us")) continue;
           if (m.key.fromMe) continue;
-          if (!isBotMessage(m)) continue;
 
           const sender = m.key.participant || m.key.remoteJid;
           const senderIds = getSenderIds(m, sender);
@@ -109,6 +123,10 @@ function attachEngine(sock, config) {
           const setting = db[from];
           if (!setting || !setting.enabled) continue;
 
+          // ✅ Check AFTER load setting, so strict mode fit work
+          const isBot = setting.strict ? isBotMessageStrict(m) : isBotMessage(m);
+          if (!isBot) continue;
+
           const cfg = sock.__antibotConfig || config || { mainOwner: [] };
           const { metadata, admins, botAdmin } = await getGroupInfo(sock, from);
           let isAdmin = false;
@@ -116,11 +134,16 @@ function attachEngine(sock, config) {
           if (isAdmin) continue;
           if (isPairedOwner(sock, senderIds) || isMainOwner(senderIds, cfg)) continue;
 
-          // Allowlist - allowed bot numbers
-          if ((setting.allowlist || []).includes(me)) continue;
+          // ✅ FIXED: Allowlist check ALL ids - LID + phone
+          const allow = setting.allowlist || [];
+          let allowed = false;
+          for (const id of senderIds) if (allow.includes(id) || allow.includes(digits(id))) allowed = true;
+          if (allowed) continue;
 
+          // ✅ FIXED: Kick must use REAL JID, no be LID
           const offenderP = metadata?.participants?.find(p => { const pIds = getAllParticipantIds(p); for (const id of senderIds) if (pIds.has(id)) return true; return false; });
-          const offenderJid = offenderP?.id || m.key.participant || (me + "@s.whatsapp.net");
+          const kickJid = m.key.participantAlt || offenderP?.jid || offenderP?.phoneNumber && (offenderP.phoneNumber + "@s.whatsapp.net") || m.key.participant;
+          const display = clean(m.key.participantAlt || kickJid);
           const mode = setting.mode || "delete";
 
           if (!botAdmin) {
@@ -138,7 +161,7 @@ function attachEngine(sock, config) {
           if (!deleted) continue;
 
           if (mode === "delete") {
-            await sock.sendMessage(from, { text: `🤖 @${me} Bots are not allowed here. Message deleted.`, mentions: [offenderJid] }).catch(()=>{});
+            await sock.sendMessage(from, { text: `🤖 @${display} Bots are not allowed here. Message deleted.`, mentions: [kickJid] }).catch(()=>{});
             continue;
           }
           if (mode === "warn") {
@@ -146,16 +169,16 @@ function attachEngine(sock, config) {
             warns[key] = (warns[key] || 0) + 1; const count = warns[key]; saveWarn(botId, warns);
             if (count >= 3) {
               delete warns[key]; saveWarn(botId, warns);
-              await sock.sendMessage(from, { text: `🤖 @${me} Reached 3 bot warnings. Removing bot.`, mentions: [offenderJid] }).catch(()=>{});
-              try { await sock.groupParticipantsUpdate(from, [offenderJid], "remove"); } catch {}
+              await sock.sendMessage(from, { text: `🤖 @${display} Reached 3 bot warnings. Removing bot.`, mentions: [kickJid] }).catch(()=>{});
+              try { await sock.groupParticipantsUpdate(from, [kickJid], "remove"); } catch {}
             } else {
-              await sock.sendMessage(from, { text: `⚠️ @${me} Bots not allowed. Warning ${count}/3.`, mentions: [offenderJid] }).catch(()=>{});
+              await sock.sendMessage(from, { text: `⚠️ @${display} Bots not allowed. Warning ${count}/3.`, mentions: [kickJid] }).catch(()=>{});
             }
             continue;
           }
           if (mode === "kick") {
-            await sock.sendMessage(from, { text: `🤖 @${me} Bots not allowed. Bot removed.`, mentions: [offenderJid] }).catch(()=>{});
-            try { await sock.groupParticipantsUpdate(from, [offenderJid], "remove"); } catch {}
+            await sock.sendMessage(from, { text: `🤖 @${display} Bots not allowed. Bot removed.`, mentions: [kickJid] }).catch(()=>{});
+            try { await sock.groupParticipantsUpdate(from, [kickJid], "remove"); } catch {}
             continue;
           }
         } catch (e) { console.log("[ANTIBOT ERROR]", e.message); }
@@ -189,20 +212,27 @@ module.exports = {
     const botId = getBotId(sock, number || config?.botId || config?.sessionNumber);
     if (!botId) return reply("❌ Bot not ready yet, try again in 5 seconds.");
     const db = load(botId);
-    if (!db[chat]) db[chat] = { enabled: false, mode: "delete", allowlist: [] };
+    if (!db[chat]) db[chat] = { enabled: false, mode: "delete", allowlist: [], strict: false };
     if (!Array.isArray(db[chat].allowlist)) db[chat].allowlist = [];
     const action = (args[0] || "status").toLowerCase();
     const mode = (args[1] || "").toLowerCase();
 
     if (action === "on") {
-      if (!["delete", "warn", "kick"].includes(mode)) return reply(`🤖 *ANTIBOT*\nChoose a mode:\n.antibot on delete\n.antibot on warn\n.antibot on kick\nBot Admin: ${botAdmin ? "YES ✅" : "NO ❌"}`);
-      db[chat].enabled = true; db[chat].mode = mode; save(botId, db);
-      return reply(`🤖 *ANTIBOT ON*\nMode: ${mode.toUpperCase()}\nBot Admin: ${botAdmin ? "YES ✅" : "NO ❌ - Make bot admin"}\nAdmins exempt ✅`);
+      // ✅ FIXED: .antibot on alone = delete
+      const m2 = ["delete", "warn", "kick"].includes(mode) ? mode : "delete";
+      db[chat].enabled = true; db[chat].mode = m2; save(botId, db);
+      return reply(`🤖 *ANTIBOT ON*\nMode: ${m2.toUpperCase()}\nStrict: ${db[chat].strict ? "ON (BAE5+buttons)" : "OFF (only WhatsApp-marked bots)"}\nBot Admin: ${botAdmin ? "YES ✅" : "NO ❌ - Make bot admin"}\nAdmins exempt ✅`);
     }
     if (action === "off") { db[chat].enabled = false; save(botId, db); return reply("❌ Antibot disabled."); }
+    if (action === "strict") {
+      const v = (args[1] || "").toLowerCase();
+      if (!["on", "off"].includes(v)) return reply("Usage: .antibot strict on/off\nStrict = also delete BAE5 + buttons/list messages (fit delete some normal users, use with care)");
+      db[chat].strict = v === "on"; save(botId, db);
+      return reply(`✅ Strict mode ${v === "on" ? "ON" : "OFF"}`);
+    }
     if (action === "allow") {
       const num = String(args[1] || "").replace(/[^0-9]/g, "");
-      if (!num) return reply("❌ Usage: .antibot allow 92300xxxxxxx");
+      if (!num) return reply("❌ Usage: .antibot allow 234810xxxxxxx");
       if (db[chat].allowlist.includes(num)) return reply(`⚠️ ${num} already allowed.`);
       db[chat].allowlist.push(num); save(botId, db); return reply(`✅ Allowed bot: ${num}`);
     }
@@ -212,7 +242,7 @@ module.exports = {
     }
     if (action === "allowlist") {
       const list = db[chat].allowlist;
-      if (!list.length) return reply("📋 Allowlist empty.\nUse: .antibot allow 92300xxxxxxx");
+      if (!list.length) return reply("📋 Allowlist empty.\nUse: .antibot allow 234810xxxxxxx");
       return reply(`📋 *ANTIBOT ALLOWLIST*\n\n${list.map((w, i) => `${i + 1}. ${w}`).join("\n")}`);
     }
     if (action === "reset") {
@@ -222,7 +252,7 @@ module.exports = {
     }
     if (action === "status") {
       const s = db[chat] || {};
-      return reply(`🤖 *ANTIBOT*\nStatus: ${s.enabled ? "✅ ON" : "❌ OFF"}\nMode: ${(s.mode || "not selected").toUpperCase()}\nBot Admin: ${botAdmin ? "YES ✅" : "NO ❌"}\nAllowlist: ${(s.allowlist || []).length ? s.allowlist.join(", ") : "none"}\n\n.antibot on delete / warn / kick\n.antibot off\n.antibot allow 92300xxxxxxx\n.antibot reset`);
+      return reply(`🤖 *ANTIBOT*\nStatus: ${s.enabled ? "✅ ON" : "❌ OFF"}\nMode: ${(s.mode || "not selected").toUpperCase()}\nStrict: ${s.strict ? "ON" : "OFF"}\nBot Admin: ${botAdmin ? "YES ✅" : "NO ❌"}\nAllowlist: ${(s.allowlist || []).length ? s.allowlist.join(", ") : "none"}\n\n.antibot on delete / warn / kick\n.antibot strict on/off\n.antibot off\n.antibot allow 234810xxxxxxx\n.antibot reset`);
     }
     return reply("❌ Use: .antibot on delete / warn / kick, off, status, allow, reset");
   }
