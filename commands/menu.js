@@ -1,465 +1,606 @@
-// ═══════════════════════════════════════════════════════════
-//  PRIME MD — PREMIUM MENU SYSTEM
-//  Version: 2.0.0
+
+// ═══════════════════════════════════════════
+//  PRIME MD - PREMIUM MENU SYSTEM
 //  Developer: PARAMETER
-// ═══════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════
 
-const axios = require("axios");
+const BOT = "PRIME MD";
+const OWNER = "FAWAZ-XTECH";
+const REPO = "https://github.com/FAWAZ-XTECH/prime-bot";
+const VERSION = "v3.0.0";
+const PFP = "https://files.catbox.moe/qmokfx.jpeg";
 
-const MENU_VIDEO = "https://files.catbox.moe/qmokfx.jpeg";
-const BOT_NAME = "PRIME MD";
-const OWNER_NAME = "PARAMETER";
-const FOOTER = "POWERED BY PARAMETER";
-
-async function sendMenu(sock, from, m, reply, text) {
+async function sendMenu(sock, from, m, caption, reply) {
   try {
-    const response = await axios.get(MENU_VIDEO, {
-      responseType: "arraybuffer",
-      timeout: 20000,
-      headers: { "User-Agent": "Mozilla/5.0" }
-    });
-
-    const buffer = Buffer.from(response.data);
-
-    await sock.sendMessage(from, {
-      video: buffer,
-      caption: text,
-      gifPlayback: true,
-      mimetype: "video/mp4"
-    }, { quoted: m });
-
-  } catch (error) {
-    console.error("[PRIME MD MENU]", error.message);
-    await reply(text);
+    return await sock.sendMessage(from, {
+      image: { url: PFP },
+      caption
+    }, m ? { quoted: m } : {});
+  } catch (e) {
+    console.error("[PRIME MD MENU]", e.message);
+    if (reply) return reply(caption);
+    return sock.sendMessage(from, { text: caption });
   }
 }
 
-const header = (title, emoji = "✦") => `
-╭━━━━━━━━━━━━━━━━━━━━━━╮
-┃  ${emoji} *${BOT_NAME}*
-┃  ${title}
-╰━━━━━━━━━━━━━━━━━━━━━━╯
-`;
+function header(title) {
+  return `╭─── ❰ ${title} ❱ ───╮\n`;
+}
 
-const footer = `
-╭━━━━━━━━━━━━━━━━━━━━━━╮
-┃  ${FOOTER}
-╰━━━━━━━━━━━━━━━━━━━━━━╯`;
+function footer() {
+  return `\n╰──────────────────╯\n⚡ ${BOT} | ${OWNER}`;
+}
 
-const line = (command, description) =>
-  `┃ ├➤ ${command} ${description}`;
-
-const end = "┃ └━━━━━━━━━━━━━━━━━━";
+function section(num, emoji, title, lines) {
+  let t = `\n${emoji} *${num}. ${title}*\n`;
+  t += `──────────────────\n`;
+  lines.forEach(l => t += `  ▸ ${l}\n`);
+  return t;
+}
 
 module.exports = {
   name: "menu",
-  aliases: ["help", "commands", "all", "list"],
-  desc: "Display PRIME MD command menu",
-  category: "Main",
+  aliases: ["help", "cmds", "commands", "list", "allmenu", "m"],
+  category: "general",
+  desc: "Premium menu with PFP",
   ownerOnly: false,
+  mainOwnerOnly: false,
 
-  execute: async (a, b, c) => {
-    let sock, m, args, from, sender, reply, config;
+  async execute(a, b, c) {
+    let sock, m, from, args, sender, reply, prefix;
 
-    // Support both object-based and positional command loaders.
-    if (a && a.sock) {
-      ({ sock, m, args = [], from, sender, reply, config } = a);
+    // Object-based loader
+    if (a && typeof a === "object" && a.sock) {
+      ({ sock, m, from, args = [], sender, reply, prefix } = a);
     } else {
+      // Positional loader
       sock = a;
       m = b;
       const ctx = c || {};
 
+      from = ctx.from || m?.chat || m?.key?.remoteJid;
       args = ctx.args || [];
-      from = ctx.from || m?.chat || m?.from;
-      sender = ctx.sender || m?.sender;
+      sender = ctx.sender || m?.sender || m?.key?.participant;
       reply = ctx.reply;
-      config = ctx.config;
+      prefix = ctx.prefix;
     }
 
     if (!sock || !from) return;
 
     if (!reply) {
       reply = async text =>
-        sock.sendMessage(from, { text }, { quoted: m });
+        sock.sendMessage(from, { text }, m ? { quoted: m } : {});
     }
 
-    const sub = String(args[0] || "").toLowerCase();
-    const name = String(sender || "")
+    const pfx = prefix || ".";
+    const cmd = String(args?.[0] || "").toLowerCase();
+    const up = process.uptime();
+
+    const runtime =
+      `${Math.floor(up / 3600)}h ` +
+      `${Math.floor((up % 3600) / 60)}m ` +
+      `${Math.floor(up % 60)}s`;
+
+    const user = String(sender || "User")
       .split("@")[0]
-      .split(":")[0] || "User";
+      .split(":")[0];
 
-    // ═══════════════════════════════════════════════════════
-    // GROUP MENU
-    // ═══════════════════════════════════════════════════════
-
-    if (sub === "group") {
-      return sendMenu(sock, from, m, reply, `
-${header("GROUP MANAGEMENT", "👥")}
-┃
-┃  *GROUP COMMANDS*
-${line(".leave [confirm]", "Leave group")}
-${line(".lock", "Lock group")}
-${line(".unlock", "Unlock group")}
-${line(".open", "Open group")}
-${line(".close", "Close group")}
-${line(".promote @user", "Promote member")}
-${line(".tagall [text]", "Tag all members")}
-${line(".revoke [confirm]", "Reset group link")}
-${line(".setname <name>", "Change group name")}
-${line(".setdesc <text>", "Change description")}
-${line(".setgcpfp", "Change group picture")}
-${line(".statusmode", "Configure status protection")}
-${line(".welcome", "Welcome settings")}
-${line(".goodbye", "Goodbye settings")}
-${end}
-${footer}`);
+    // ══════════ 01 - GROUP ══════════
+    if (cmd === "group" || cmd === "1") {
+      return sendMenu(sock, from, m,
+        header("GROUP MENU") +
+        section("01", "👥", "GROUP MANAGEMENT", [
+          `${pfx}tagall - Tag all members`,
+          `${pfx}hidetag <msg> - Hidden tag`,
+          `${pfx}activetag - Tag active`,
+          `${pfx}inactivetag - Tag inactive`,
+          `${pfx}ghosttag - Tag ghosts`,
+          `${pfx}admins - Show admins`,
+          `${pfx}groupinfo - Group information`,
+        ]) +
+        section("02", "🔒", "GROUP SETTINGS", [
+          `${pfx}open / ${pfx}close`,
+          `${pfx}lock / ${pfx}unlock`,
+          `${pfx}mute / ${pfx}unmute`,
+          `${pfx}link / ${pfx}revoke`,
+          `${pfx}setgcname <name>`,
+          `${pfx}setgcdesc <desc>`,
+          `${pfx}setgrouppp (reply img)`,
+          `${pfx}setname <name>`,
+          `${pfx}setdesc <desc>`,
+          `${pfx}setgcpfp`,
+          `${pfx}statusmode`,
+          `${pfx}welcome`,
+          `${pfx}goodbye`,
+        ]) +
+        section("03", "🔇", "MUTE MANAGEMENT", [
+          `${pfx}mute @user [10m]`,
+          `${pfx}unmute @user`,
+          `${pfx}mutelist`,
+          `${pfx}mute warn @user`,
+          `${pfx}mute unwarn @user`,
+          `${pfx}mute warnlist`,
+          `${pfx}mute kick on/off`,
+          `${pfx}mute delete on/off`,
+        ]) +
+        section("04", "⚔️", "MEMBER CONTROL", [
+          `${pfx}kick @user`,
+          `${pfx}add 2348012345678`,
+          `${pfx}promote / ${pfx}demote @user`,
+          `${pfx}admins`,
+          `${pfx}groupinfo`,
+        ]) +
+        section("05", "📩", "REQUESTS", [
+          `${pfx}request`,
+          `${pfx}accept / ${pfx}reject @user`,
+          `${pfx}join <link> / ${pfx}leave`,
+          `${pfx}gclist`,
+        ]) +
+        footer(), reply
+      );
     }
 
-    // ═══════════════════════════════════════════════════════
-    // MUTE MENU
-    // ═══════════════════════════════════════════════════════
-
-    if (sub === "mute") {
-      return sendMenu(sock, from, m, reply, `
-${header("MUTE MANAGEMENT", "🔇")}
-┃
-┃  *MUTE COMMANDS*
-${line(".mute @user [10m]", "Mute member")}
-${line(".unmute @user", "Unmute member")}
-${line(".mutelist", "View muted members")}
-${line(".mute warn @user", "Give warning")}
-${line(".mute unwarn @user", "Clear warnings")}
-${line(".mute warnlist", "View warning list")}
-${line(".mute kick on/off", "Enable mute kick")}
-${line(".mute delete on/off", "Delete muted messages")}
-${end}
-${footer}`);
+    // ══════════ 02 - OWNER ══════════
+    if (cmd === "owner" || cmd === "2") {
+      return sendMenu(sock, from, m,
+        header("OWNER MENU") +
+        section("01", "👑", "OWNER ONLY", [
+          `${pfx}owner`,
+          `${pfx}restart / ${pfx}shutdown`,
+          `${pfx}broadcast <msg>`,
+          `${pfx}bgroup - Broadcast to groups`,
+          `${pfx}bstatus - Broadcast status`,
+          `${pfx}eval <code>`,
+          `${pfx}setprefix <prefix>`,
+          `${pfx}setbotname <name>`,
+          `${pfx}setname <name>`,
+          `${pfx}setbio <bio>`,
+          `${pfx}mode public / self`,
+          `${pfx}private / ${pfx}public`,
+          `${pfx}modest`,
+          `${pfx}ban / ${pfx}unban @user`,
+          `${pfx}block / ${pfx}unblock @user`,
+          `${pfx}savecontact / ${pfx}cleartmp`,
+          `${pfx}setpp - Change bot picture`,
+          `${pfx}addsudo / ${pfx}desudo`,
+          `${pfx}listsudo`,
+        ]) +
+        section("02", "🔗", "SESSION & CONTROL", [
+          `${pfx}pairing <number>`,
+          `${pfx}session list`,
+          `${pfx}getsesson - Session management`,
+          `${pfx}ping / ${pfx}runtime`,
+          `${pfx}uptime / ${pfx}stats`,
+          `${pfx}backup / ${pfx}clearcache`,
+          `${pfx}allgroups`,
+          `${pfx}invite`,
+        ]) +
+        section("03", "🔐", "PRIVACY", [
+          `${pfx}ownerprivacy show`,
+          `${pfx}ownerprivacy setup`,
+          `${pfx}ownerprivacy allow`,
+        ]) +
+        footer(), reply
+      );
     }
 
-    // ═══════════════════════════════════════════════════════
-    // MEDIA MENU
-    // ═══════════════════════════════════════════════════════
-
-    if (sub === "media") {
-      return sendMenu(sock, from, m, reply, `
-${header("MEDIA CENTER", "🎬")}
-┃
-┃  *DOWNLOADS*
-${line(".media yt <link>", "YouTube video")}
-${line(".media ytmp3 <link>", "YouTube audio")}
-${line(".media tiktok <link>", "TikTok download")}
-${line(".media ig <link>", "Instagram download")}
-${line(".media fb <link>", "Facebook download")}
-${line(".media twitter <link>", "Twitter download")}
-${line(".media song <name>", "Search songs")}
-${line(".media image <name>", "Search images")}
-${line(".media wallpaper <name>", "Find wallpapers")}
-${line(".media mp3 <link>", "MP3 download")}
-${line(".media mp4 <link>", "MP4 download")}
-${line(".media gif <name>", "Search GIF")}
-┃
-┃  *MEDIA CONVERSION*
-${line(".media sticker", "Image to sticker")}
-${line(".media toimg", "Sticker to image")}
-${line(".media tovideo", "Sticker to video")}
-${line(".media toaudio", "Video to audio")}
-${line(".media tovoice", "Audio to voice note")}
-${line(".media meme <text>", "Create meme")}
-${line(".media qr <text>", "Generate QR")}
-${line(".media screenshot <link>", "Website screenshot")}
-${end}
-${footer}`);
+    // ══════════ 03 - FUN ══════════
+    if (cmd === "fun" || cmd === "3") {
+      return sendMenu(sock, from, m,
+        header("FUN MENU") +
+        section("01", "😂", "FUN", [
+          `${pfx}fun joke`,
+          `${pfx}fun roast @user`,
+          `${pfx}fun truth / dare`,
+          `${pfx}fun 8ball <question>`,
+          `${pfx}fun ship @user @user`,
+          `${pfx}fun rate @user`,
+          `${pfx}fun meme / pickup / fact`,
+          `${pfx}fun wouldyou`,
+          `${pfx}fun compliment @user`,
+          `${pfx}fun slap / hug / kiss @user`,
+        ]) +
+        footer(), reply
+      );
     }
 
-    // ═══════════════════════════════════════════════════════
-    // TOOLS MENU
-    // ═══════════════════════════════════════════════════════
-
-    if (sub === "tools") {
-      return sendMenu(sock, from, m, reply, `
-${header("UTILITY TOOLS", "🛠️")}
-┃
-┃  *GENERAL TOOLS*
-${line(".tools qr <text>", "QR generator")}
-${line(".tools shorten <link>", "URL shortener")}
-${line(".tools translate <text>", "Translator")}
-${line(".tools calc 2+2", "Calculator")}
-${line(".tools weather Lagos", "Weather information")}
-${line(".tools screenshot <link>", "Website screenshot")}
-${line(".tools whois <domain>", "Domain information")}
-${line(".tools ip <ip>", "IP information")}
-${line(".tools password", "Password generator")}
-${line(".tools uuid", "UUID generator")}
-┃
-┃  *TEXT UTILITIES*
-${line(".tools base64 <text>", "Encode text")}
-${line(".tools unbase64 <code>", "Decode text")}
-${line(".tools binary <text>", "Binary converter")}
-${line(".tools reverse <text>", "Reverse text")}
-${line(".tools upper <text>", "Uppercase")}
-${line(".tools lower <text>", "Lowercase")}
-${line(".tools count <text>", "Count characters")}
-┃
-┃  *INFORMATION*
-${line(".tools time", "Current time")}
-${line(".tools date", "Current date")}
-${line(".tools currency", "Currency conversion")}
-${line(".tools dictionary <word>", "Word definition")}
-${line(".tools bible John 3:16", "Bible verse")}
-${line(".tools news", "Latest news")}
-${line(".tools joke", "Random joke")}
-${line(".tools quote", "Inspirational quote")}
-${line(".tools meme", "Random meme")}
-${line(".tools poll", "Create a poll")}
-${end}
-${footer}`);
+    // ══════════ 04 - GAMES ══════════
+    if (cmd === "games" || cmd === "4") {
+      return sendMenu(sock, from, m,
+        header("GAMES MENU") +
+        section("01", "🎮", "GAMES", [
+          `${pfx}games truth - Truth questions`,
+          `${pfx}games dare - Dare challenges`,
+          `${pfx}games joke - Random jokes`,
+          `${pfx}games roast <name>`,
+        ]) +
+        section("02", "🧠", "BRAIN GAMES", [
+          `${pfx}games quiz / riddle / math`,
+          `${pfx}games guess 50`,
+          `${pfx}games wouldyou / fact`,
+        ]) +
+        section("03", "🎰", "LUCK GAMES", [
+          `${pfx}games rps rock`,
+          `${pfx}games slots`,
+          `${pfx}games coinflip heads`,
+          `${pfx}games blackjack / score`,
+        ]) +
+        footer(), reply
+      );
     }
 
-    // ═══════════════════════════════════════════════════════
-    // OWNER MENU
-    // ═══════════════════════════════════════════════════════
-
-    if (sub === "owner") {
-      return sendMenu(sock, from, m, reply, `
-${header("OWNER CONTROL PANEL", "👑")}
-┃
-┃  *BOT MANAGEMENT*
-${line(".owner restart", "Restart bot")}
-${line(".owner shutdown", "Shutdown bot")}
-${line(".owner ping", "Check response")}
-${line(".owner uptime", "Bot uptime")}
-${line(".owner mode", "Change bot mode")}
-${line(".owner stats", "Bot statistics")}
-${line(".owner backup", "Backup data")}
-${line(".owner clearcache", "Clear cache")}
-┃
-┃  *BROADCAST & PROFILE*
-${line(".owner broadcast", "Broadcast message")}
-${line(".owner bgroup", "Broadcast to groups")}
-${line(".owner bstatus", "Broadcast status")}
-${line(".owner setpp", "Change profile picture")}
-${line(".owner setbio", "Change biography")}
-${line(".owner setname", "Change bot name")}
-${line(".owner setprefix", "Change prefix")}
-┃
-┃  *SECURITY & ACCESS*
-${line(".owner block", "Block user")}
-${line(".owner unblock", "Unblock user")}
-${line(".owner ban", "Ban user")}
-${line(".owner unban", "Unban user")}
-${line(".owner banlist", "View ban list")}
-${line(".addsudo @user", "Add sudo")}
-${line(".desudo @user", "Remove sudo")}
-${line(".listsudo", "View sudo members")}
-${line(".setowner", "Configure owner")}
-┃
-┃  *SESSION & GROUPS*
-${line(".owner join <link>", "Join group")}
-${line(".owner leave", "Leave group")}
-${line(".owner allgroups", "List groups")}
-${line(".owner invite", "Invite information")}
-${line(".owner getsession", "Session management")}
-${line(".owner pair", "Pairing information")}
-┃
-┃  *PRIVACY*
-${line(".private", "Private mode")}
-${line(".public", "Public mode")}
-${line(".modest", "Group-only mode")}
-${line(".ownerprivacy show", "Privacy settings")}
-${line(".ownerprivacy setup", "Configure privacy")}
-${line(".ownerprivacy allow", "Allow DM")}
-${end}
-${footer}`);
+    // ══════════ 05 - TOOLS ══════════
+    if (cmd === "tools" || cmd === "5") {
+      return sendMenu(sock, from, m,
+        header("TOOLS MENU") +
+        section("01", "🧰", "GENERAL TOOLS", [
+          `${pfx}tools toimage / tovideo`,
+          `${pfx}tools toaudio / toptt`,
+          `${pfx}tools getpp / getbio @user`,
+          `${pfx}tools calc 2+2*3`,
+          `${pfx}tools random 1 100`,
+          `${pfx}tools password 12`,
+          `${pfx}tools flip / reverse`,
+          `${pfx}tools uppercase / lowercase`,
+          `${pfx}tools wordcount / charcount`,
+          `${pfx}tools palindrome madam`,
+          `${pfx}tools binary Hi / fancy Hello`,
+          `${pfx}tools emojimix 😂+😭`,
+          `${pfx}tools color / date / time`,
+          `${pfx}tools age 2005-01-01`,
+          `${pfx}tools runtime / ping`,
+          `${pfx}tools dice / coin`,
+          `${pfx}tools qrcode Hello`,
+          `${pfx}tools readmore Hi || Secret`,
+        ]) +
+        section("02", "🔧", "EXTRA UTILITIES", [
+          `${pfx}tools qr <text>`,
+          `${pfx}tools shorten <link>`,
+          `${pfx}tools translate <text>`,
+          `${pfx}tools weather <city>`,
+          `${pfx}tools screenshot <link>`,
+          `${pfx}tools whois <domain>`,
+          `${pfx}tools ip <address>`,
+          `${pfx}tools base64 / unbase64`,
+          `${pfx}tools count <text>`,
+          `${pfx}tools upper / lower`,
+          `${pfx}tools dictionary <word>`,
+          `${pfx}tools currency`,
+          `${pfx}tools news / joke / quote`,
+          `${pfx}tools meme / poll`,
+          `${pfx}tools bible John 3:16`,
+        ]) +
+        footer(), reply
+      );
     }
 
-    // ═══════════════════════════════════════════════════════
-    // MAIN MENU
-    // ═══════════════════════════════════════════════════════
+    // ══════════ 06 - TOOLS2 ══════════
+    if (cmd === "tools2" || cmd === "6") {
+      return sendMenu(sock, from, m,
+        header("TOOLS2 MENU") +
+        section("01", "📦", "DEVELOPER TOOLS", [
+          `${pfx}tools2 gitclone user/repo`,
+          `${pfx}tools2 git user/repo`,
+          `${pfx}tools2 npm baileys`,
+          `${pfx}tools2 pypi requests`,
+          `${pfx}tools2 docker nginx`,
+          `${pfx}tools2 apk whatsapp`,
+          `${pfx}tools2 playstore whatsapp`,
+          `${pfx}tools2 modapk whatsapp`,
+          `${pfx}tools2 font Poppins`,
+          `${pfx}tools2 icon heart`,
+          `${pfx}tools2 wallpaper nature`,
+          `${pfx}tools2 ringtone iphone`,
+          `${pfx}tools2 vscode prettier`,
+        ]) +
+        footer(), reply
+      );
+    }
 
-    const menu = `
-╭━━━━━━━━━━━━━━━━━━━━━━━━━━╮
-┃  ⚡ *${BOT_NAME}*
-┃  👋 Welcome, @${name}
-┃  🚀 Premium WhatsApp Bot
-┃  👑 Developer: ${OWNER_NAME}
-╰━━━━━━━━━━━━━━━━━━━━━━━━━━╯
+    // ══════════ 07 - AI ══════════
+    if (cmd === "ai" || cmd === "7") {
+      return sendMenu(sock, from, m,
+        header("AI MENU") +
+        section("01", "🤖", "AI - GROQ", [
+          `${pfx}ai What is Nigeria?`,
+          `${pfx}ask <question>`,
+          `${pfx}ai summarize <text>`,
+          `${pfx}ai translate Hello to Yoruba`,
+          `${pfx}ai code Write python...`,
+          `${pfx}ai story A boy in Lagos`,
+          `${pfx}ai joke / roast John`,
+        ]) +
+        section("02", "💬", "CHATBOT", [
+          `${pfx}chatbot on dm / mention / all`,
+          `${pfx}chatbot off`,
+          `Model: openai/gpt-oss-120b`,
+        ]) +
+        footer(), reply
+      );
+    }
 
-┏━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃       *MAIN NAVIGATION*
-┗━━━━━━━━━━━━━━━━━━━━━━━━━━┛
-┃
-${line(".menu", "Main menu")}
-${line(".menu group", "Group commands")}
-${line(".menu mute", "Mute commands")}
-${line(".menu media", "Media center")}
-${line(".menu tools", "Utility tools")}
-${line(".menu owner", "Owner control panel")}
-┃
-┏━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃       *GROUP MANAGEMENT*
-┗━━━━━━━━━━━━━━━━━━━━━━━━━━┛
-┃
-${line(".leave [confirm]", "Leave group")}
-${line(".lock / .unlock", "Group restrictions")}
-${line(".open / .close", "Group permissions")}
-${line(".promote @user", "Promote member")}
-${line(".tagall [text]", "Tag all members")}
-${line(".revoke", "Reset group link")}
-${line(".setname / .setdesc", "Group settings")}
-${line(".setgcpfp", "Group profile picture")}
-${line(".statusmode", "Status protection")}
-${line(".welcome / .goodbye", "Member greetings")}
-┃
-┏━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃         *MUTE SYSTEM*
-┗━━━━━━━━━━━━━━━━━━━━━━━━━━┛
-┃
-${line(".mute @user [10m]", "Mute member")}
-${line(".unmute @user", "Unmute member")}
-${line(".mutelist", "Muted members")}
-${line(".mute warn", "Warning system")}
-${line(".mute unwarn", "Clear warnings")}
-${line(".mute warnlist", "Warning records")}
-${line(".mute kick on/off", "Automatic kick")}
-${line(".mute delete on/off", "Message deletion")}
-┃
-┏━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃          *MEDIA HUB*
-┗━━━━━━━━━━━━━━━━━━━━━━━━━━┛
-┃
-${line(".media yt / ytmp3", "YouTube downloads")}
-${line(".media tiktok", "TikTok downloads")}
-${line(".media ig / fb", "Social media downloads")}
-${line(".media twitter", "Twitter downloads")}
-${line(".media song <name>", "Song search")}
-${line(".media image <name>", "Image search")}
-${line(".media wallpaper", "Wallpapers")}
-${line(".media sticker", "Image to sticker")}
-${line(".media toimg", "Sticker to image")}
-${line(".media tovideo", "Sticker to video")}
-${line(".media toaudio", "Video to audio")}
-${line(".media tovoice", "Voice conversion")}
-${line(".media meme <text>", "Meme generator")}
-${line(".media gif <name>", "GIF search")}
-${line(".media mp3 / mp4", "Media conversion")}
-${line(".media qr <text>", "QR generator")}
-${line(".media screenshot", "Website screenshot")}
-┃
-┏━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃        *STICKER STUDIO*
-┗━━━━━━━━━━━━━━━━━━━━━━━━━━┛
-┃
-${line(".sticker", "Convert image to sticker")}
-${line(".sticker cat / dog", "Animal stickers")}
-${line(".sticker anime / waifu", "Anime stickers")}
-${line(".sticker happy / sad", "Emotion stickers")}
-${line(".sticker love / angry", "Reaction stickers")}
-${line(".sticker hug / pat / dance", "Action stickers")}
-${line(".sticker hello / bye", "Greeting stickers")}
-${line(".sticker meme / funny", "Meme stickers")}
-${line(".sticker cool / fire / crown", "Special stickers")}
-${line(".sticker random", "Random sticker")}
-┃
-┏━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃         *VIDEO HUB*
-┗━━━━━━━━━━━━━━━━━━━━━━━━━━┛
-┃
-${line(".video funny / cat / dog", "Funny videos")}
-${line(".video anime / nature", "Entertainment")}
-${line(".video space / ocean / city", "Nature videos")}
-${line(".video football / dance", "Sports and dance")}
-${line(".video music / motivation", "Music and motivation")}
-${line(".video love / sad / happy", "Emotion videos")}
-${line(".video car / bike / gaming", "Lifestyle videos")}
-${line(".video science / tech", "Technology videos")}
-${line(".video travel / cooking", "Lifestyle")}
-${line(".video search <name>", "Search videos")}
-${line(".video random", "Random video")}
-┃
-┏━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃        *REACTION HUB*
-┗━━━━━━━━━━━━━━━━━━━━━━━━━━┛
-┃
-${line(".reaction hug @user", "Send a hug")}
-${line(".reaction pat / poke", "Friendly reactions")}
-${line(".reaction highfive / wave", "Social reactions")}
-${line(".reaction dance / laugh", "Funny reactions")}
-${line(".reaction cry / angry", "Emotions")}
-${line(".reaction smile / wink", "Expressions")}
-${line(".reaction clap / cheer", "Celebrations")}
-${line(".reaction love / hello", "Friendly actions")}
-${line(".reaction bye / sorry", "Social messages")}
-${line(".reaction birthday", "Birthday reaction")}
-┃
-┏━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃         *TOOLS CENTER*
-┗━━━━━━━━━━━━━━━━━━━━━━━━━━┛
-┃
-${line(".tools qr <text>", "QR generator")}
-${line(".tools shorten <link>", "URL shortener")}
-${line(".tools translate <text>", "Translation")}
-${line(".tools calc <math>", "Calculator")}
-${line(".tools weather <city>", "Weather")}
-${line(".tools screenshot <link>", "Screenshot")}
-${line(".tools whois <domain>", "Domain lookup")}
-${line(".tools ip <address>", "IP lookup")}
-${line(".tools password / uuid", "Generators")}
-${line(".tools base64 / unbase64", "Text encoding")}
-${line(".tools binary / reverse", "Text conversion")}
-${line(".tools upper / lower / count", "Text utilities")}
-${line(".tools time / date", "Date and time")}
-${line(".tools currency", "Currency converter")}
-${line(".tools dictionary", "Dictionary")}
-${line(".tools bible", "Bible verses")}
-${line(".tools news / joke / quote", "Information")}
-${line(".tools meme / sticker / toimg", "Media tools")}
-${line(".tools download / poll", "Extra utilities")}
-┃
-┏━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃       *OWNER CONTROL*
-┗━━━━━━━━━━━━━━━━━━━━━━━━━━┛
-┃
-${line(".owner help", "Owner command guide")}
-${line(".private / .public", "Bot visibility")}
-${line(".modest / .mode", "Bot operating mode")}
-${line(".setpp", "Change bot picture")}
-${line(".addsudo / .desudo", "Sudo management")}
-${line(".listsudo", "Sudo list")}
-${line(".ownerprivacy show", "Privacy information")}
-${line(".ownerprivacy setup", "Privacy configuration")}
-┃
-╭━━━━━━━━━━━━━━━━━━━━━━━━━━╮
-┃  💎 *PRIME MD EXPERIENCE*
-┃
-┃  📌 Use .menu followed by a category
-┃  📌 Example: .menu group
-┃  📌 Example: .menu media
-┃
-┃  ⚡ *YOUR BOT. YOUR CONTROL.*
-┃  👑 *${OWNER_NAME}*
-┃  ${FOOTER}
-╰━━━━━━━━━━━━━━━━━━━━━━━━━━╯
-`;
+    // ══════════ 08 - ECONOMY ══════════
+    if (cmd === "economy" || cmd === "8") {
+      return sendMenu(sock, from, m,
+        header("ECONOMY MENU") +
+        section("01", "💰", "ECONOMY", [
+          `${pfx}economy balance`,
+          `${pfx}economy daily`,
+          `${pfx}economy work`,
+          `${pfx}economy bank`,
+          `${pfx}economy deposit / withdraw 100`,
+          `${pfx}economy pay @user 100`,
+          `${pfx}economy rob @user`,
+          `${pfx}economy bet 100`,
+          `${pfx}economy shop / buy vip`,
+          `${pfx}economy leaderboard`,
+          `${pfx}economy level / profile`,
+        ]) +
+        footer(), reply
+      );
+    }
 
-    return sendMenu(sock, from, m, reply, menu);
+    // ══════════ 09 - SEARCH ══════════
+    if (cmd === "search" || cmd === "9") {
+      return sendMenu(sock, from, m,
+        header("SEARCH MENU") +
+        section("01", "🔍", "SEARCH", [
+          `${pfx}search google <query>`,
+          `${pfx}search wiki <query>`,
+          `${pfx}search youtube <query>`,
+          `${pfx}search weather <city>`,
+          `${pfx}search news`,
+          `${pfx}search lyrics <song>`,
+          `${pfx}search image <query>`,
+          `${pfx}search define <word>`,
+        ]) +
+        footer(), reply
+      );
+    }
+
+    // ══════════ 10 - ANTI ══════════
+    if (cmd === "anti" || cmd === "10") {
+      return sendMenu(sock, from, m,
+        header("ANTI MENU") +
+        section("01", "🛡️", "ANTI PROTECTION", [
+          `${pfx}anti menu`,
+          `${pfx}anti antilink on delete/warn/kick`,
+          `${pfx}anti antibot / antiword`,
+          `${pfx}anti antidelete / antiviewonce`,
+          `${pfx}anti antistatus`,
+          `${pfx}anti antivideo / antiaudio`,
+          `${pfx}anti antisticker / antiimage`,
+          `${pfx}anti antidoc / antipoll`,
+          `${pfx}anti antiforward / antiinvite`,
+          `${pfx}anti antimention / antitagall`,
+          `${pfx}anti antispam / antiping`,
+        ]) +
+        footer(), reply
+      );
+    }
+
+    // ══════════ 11 - AUTO ══════════
+    if (cmd === "auto" || cmd === "11") {
+      return sendMenu(sock, from, m,
+        header("AUTO MENU") +
+        section("01", "🤖", "AUTO SYSTEM", [
+          `${pfx}auto menu`,
+          `${pfx}auto autoread on`,
+          `${pfx}auto autoviewstatus on`,
+          `${pfx}auto autolikestatus on`,
+          `${pfx}auto autoreact on`,
+          `${pfx}auto autotyping on`,
+          `${pfx}auto autorecording on`,
+          `${pfx}auto autoonline on`,
+          `${pfx}auto autowelcome on`,
+          `${pfx}auto autogoodbye on`,
+        ]) +
+        footer(), reply
+      );
+    }
+
+    // ══════════ 12 - MEDIA ══════════
+    if (cmd === "media" || cmd === "12") {
+      return sendMenu(sock, from, m,
+        header("MEDIA + EDIT MENU") +
+        section("01", "🖼️", "MEDIA & DOWNLOADS", [
+          `${pfx}media tourl (reply img)`,
+          `${pfx}media ss <link>`,
+          `${pfx}media get <link>`,
+          `${pfx}media mediainfo (reply)`,
+          `${pfx}media yt <link>`,
+          `${pfx}media ytmp3 <link>`,
+          `${pfx}media tiktok <link>`,
+          `${pfx}media ig <link>`,
+          `${pfx}media fb <link>`,
+          `${pfx}media twitter <link>`,
+          `${pfx}media song <name>`,
+          `${pfx}media image <name>`,
+          `${pfx}media wallpaper <name>`,
+          `${pfx}media mp3 / mp4 <link>`,
+          `${pfx}media gif <name>`,
+        ]) +
+        section("02", "✏️", "EDIT & CONVERSION", [
+          `${pfx}edit enhance / blur / grey`,
+          `${pfx}edit invert / rotate / flipimg`,
+          `${pfx}edit meme Top | Bottom`,
+          `${pfx}edit cartoon / anime / removebg`,
+          `${pfx}media sticker`,
+          `${pfx}media toimg`,
+          `${pfx}media tovideo`,
+          `${pfx}media toaudio`,
+          `${pfx}media tovoice`,
+          `${pfx}media meme <text>`,
+          `${pfx}media qr <text>`,
+          `${pfx}media screenshot <link>`,
+        ]) +
+        footer(), reply
+      );
+    }
+
+    // ══════════ 13 - STICKER ══════════
+    if (cmd === "sticker" || cmd === "13") {
+      return sendMenu(sock, from, m,
+        header("STICKER MENU") +
+        section("01", "🏷️", "STICKER STUDIO", [
+          `${pfx}sticker (with img/video)`,
+          `${pfx}sticker toimage / tovideo`,
+          `${pfx}sticker toaudio / toptt`,
+          `${pfx}sticker take MyPack`,
+          `${pfx}sticker stickerinfo`,
+          `${pfx}sticker getsticker`,
+          `${pfx}sticker crop / full`,
+          `${pfx}sticker cat / dog`,
+          `${pfx}sticker anime / waifu`,
+          `${pfx}sticker happy / sad`,
+          `${pfx}sticker love / angry`,
+          `${pfx}sticker hug / pat / dance`,
+          `${pfx}sticker hello / bye`,
+          `${pfx}sticker meme / funny`,
+          `${pfx}sticker cool / fire / crown`,
+          `${pfx}sticker random`,
+        ]) +
+        footer(), reply
+      );
+    }
+
+    // ══════════ 14 - SETTINGS ══════════
+    if (cmd === "settings" || cmd === "14") {
+      return sendMenu(sock, from, m,
+        header("BOT SETTINGS MENU") +
+        section("01", "⚙️", "SETTINGS", [
+          `${pfx}botsettings menu`,
+          `${pfx}botsettings prefix !`,
+          `${pfx}botsettings mode public / self`,
+          `${pfx}botsettings botname ${BOT}`,
+          `${pfx}botsettings autoread on`,
+          `${pfx}botsettings autoviewstatus on`,
+          `${pfx}botsettings menuimage <link>`,
+          `${pfx}botsettings reset`,
+        ]) +
+        footer(), reply
+      );
+    }
+
+    // ══════════ 15 - WARN ══════════
+    if (cmd === "warn" || cmd === "15") {
+      return sendMenu(sock, from, m,
+        header("WARN MENU") +
+        section("01", "⚠️", "WARN SYSTEM", [
+          `${pfx}warn @user <reason> (3 = kick)`,
+          `${pfx}unwarn @user - Remove 1`,
+          `${pfx}resetwarn @user - Clear all`,
+          `${pfx}warnings @user - Check`,
+          `${pfx}warnlist - All warned`,
+        ]) +
+        footer(), reply
+      );
+    }
+
+    // ══════════ 16 - OTHER ══════════
+    if (cmd === "other" || cmd === "16") {
+      return sendMenu(sock, from, m,
+        header("OTHER MENU") +
+        section("01", "📦", "OTHER COMMANDS", [
+          `${pfx}repo / clone / zip / npm / deploy`,
+          `${pfx}poll Question? | Opt1 | Opt2`,
+          `${pfx}poll vote 1 / result / end`,
+          `${pfx}allremaining notes add Title | Text`,
+          `${pfx}allremaining filter add hi | Hello!`,
+          `${pfx}allremaining reminder 10m Drink water`,
+          `${pfx}allremaining todo add Buy milk`,
+          `${pfx}allremaining afk Sleeping`,
+          `${pfx}allremaining birthday John | 2005-01-01`,
+          `${pfx}allremaining quote / fact2 / shoutout`,
+          `${pfx}welcome on / goodbye on`,
+          `${pfx}vv - View viewonce`,
+          `${pfx}pairing <number>`,
+          `${pfx}session list`,
+        ]) +
+        footer(), reply
+      );
+    }
+
+    // ══════════ 17 - VIDEO ══════════
+    if (cmd === "video" || cmd === "17") {
+      return sendMenu(sock, from, m,
+        header("VIDEO MENU") +
+        section("01", "🎬", "VIDEO HUB", [
+          `${pfx}video funny / cat / dog`,
+          `${pfx}video anime / nature`,
+          `${pfx}video space / ocean / city`,
+          `${pfx}video football / dance`,
+          `${pfx}video music / motivation`,
+          `${pfx}video love / sad / happy`,
+          `${pfx}video car / bike / gaming`,
+          `${pfx}video science / tech`,
+          `${pfx}video travel / cooking`,
+          `${pfx}video search <name>`,
+          `${pfx}video random`,
+        ]) +
+        footer(), reply
+      );
+    }
+
+    // ══════════ 18 - REACTION ══════════
+    if (cmd === "reaction" || cmd === "18") {
+      return sendMenu(sock, from, m,
+        header("REACTION MENU") +
+        section("01", "💞", "REACTION HUB", [
+          `${pfx}reaction hug @user`,
+          `${pfx}reaction pat / poke`,
+          `${pfx}reaction highfive / wave`,
+          `${pfx}reaction dance / laugh`,
+          `${pfx}reaction cry / angry`,
+          `${pfx}reaction smile / wink`,
+          `${pfx}reaction clap / cheer`,
+          `${pfx}reaction love / hello`,
+          `${pfx}reaction bye / sorry`,
+          `${pfx}reaction birthday`,
+        ]) +
+        footer(), reply
+      );
+    }
+
+    // ══════════ MAIN MENU ══════════
+    return sendMenu(sock, from, m,
+      `╭─── ❰ ${BOT} ❱ ───╮\n` +
+      `│ 🤖 *${BOT} ${VERSION}*\n` +
+      `│ 👋 Hello, @${user}\n` +
+      `│ 👑 Owner: ${OWNER}\n` +
+      `│ ⏱️ Uptime: ${runtime}\n` +
+      `│ 📦 Total: *300+ Commands*\n` +
+      `│ 🔥 Prefix: *${pfx}*\n` +
+      `╰──────────────────╯\n` +
+      `\n` +
+      `*─── MAIN MENU ───*\n` +
+      `\n` +
+      `👥 *01.* Group ......... ${pfx}menu group\n` +
+      `👑 *02.* Owner ......... ${pfx}menu owner\n` +
+      `😂 *03.* Fun ........... ${pfx}menu fun\n` +
+      `🎮 *04.* Games ......... ${pfx}menu games\n` +
+      `🧰 *05.* Tools ......... ${pfx}menu tools\n` +
+      `📦 *06.* Tools2 ........ ${pfx}menu tools2\n` +
+      `🤖 *07.* AI + Chatbot .. ${pfx}menu ai\n` +
+      `💰 *08.* Economy ...... ${pfx}menu economy\n` +
+      `🔍 *09.* Search ........ ${pfx}menu search\n` +
+      `🛡️ *10.* Anti .......... ${pfx}menu anti\n` +
+      `🤖 *11.* Auto .......... ${pfx}menu auto\n` +
+      `🖼️ *12.* Media + Edit . ${pfx}menu media\n` +
+      `🏷️ *13.* Sticker ....... ${pfx}menu sticker\n` +
+      `⚙️ *14.* Settings ...... ${pfx}menu settings\n` +
+      `⚠️ *15.* Warn .......... ${pfx}menu warn\n` +
+      `📦 *16.* Other ......... ${pfx}menu other\n` +
+      `🎬 *17.* Video ......... ${pfx}menu video\n` +
+      `💞 *18.* Reaction ...... ${pfx}menu reaction\n` +
+      `\n` +
+      `*─── QUICK ───*\n` +
+      `▸ ${pfx}repo - Bot Repo\n` +
+      `▸ ${pfx}ping - Speed\n` +
+      `▸ ${pfx}owner - Owner\n` +
+      `\n` +
+      `🔗 Repo: ${REPO}\n` +
+      `⚡ ${BOT} | ${OWNER}`,
+      reply
+    );
   }
-};
-┃ ├╼⟡ .tools sticker / toimg / download / poll
-┃ └╼⟡ .tools list - Full list
-┃
-┃ *👑 OWNER - 40 + PRIVACY*
-┃ ├╼⟡ .owner help - All 40 owner cmds
-┃ ├╼⟡ .private / .public / .modest / .mode
-┃ ├╼⟡ .setpp - Set bot pic
-┃ ├╼⟡ .addsudo / .desudo / .listsudo / .sudo
-┃ ├╼⟡ .ownerprivacy show - Privacy
-┃ └╼⟡ .ownerprivacy setup private - Go private
-┗━━━━━━━━━━━━━━━━━❍
-┃ ⚠️ Type .menu <category> for full list
-┃ ✅ TOTAL = 200+ CMDS
-┗━━━━━━━━━━━━━━━━━❍
-┃ *PARAMETER*
-┗━━━━━━━━━━━━━━━━━❍
-POWER BY PARAMETER`);
-  }
-};
