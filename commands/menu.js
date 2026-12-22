@@ -5,60 +5,121 @@ const MENU_IMAGE = "https://files.catbox.moe/qmokfx.jpeg";
 const BOT_NAME = "PRIME MD";
 const FOOTER = "POWERED BY 𝐏Λ𝐑Λ𝐌Ξ𝐓Ξ𝐑";
 
+// ═══════════════════════════════════════
 // PRIME MD NEWSLETTER
+// ═══════════════════════════════════════
+
 const NEWSLETTER_JID = "120363431113720328@newsletter";
 const NEWSLETTER_NAME = "PRIME MD";
 
-async function sendMenu(sock, from, m, reply, text) {
-  const contextInfo = {
-    forwardedNewsletterMessageInfo: {
-      newsletterJid: 120363431113720328@newsletter,
-      newsletterName: PRIMEXMD,
-      serverMessageId: -1,
-      contentType: "UPDATE"
-    }
-  };
+const NEWSLETTER_CONTEXT = {
+  isForwarded: true,
+  forwardingScore: 1,
+  forwardedNewsletterMessageInfo: {
+    newsletterJid: "120363431113720328@newsletter",
+    newsletterName: "PRIME MD",
+    serverMessageId: -1,
+    contentType: "UPDATE"
+  }
+};
 
+// ═══════════════════════════════════════
+// MENU SENDER WITH SAFE FALLBACKS
+// ═══════════════════════════════════════
+
+async function sendMenu(sock, from, m, reply, text) {
+  let imageBuffer = null;
+
+  // Download menu image
   try {
     const response = await axios.get(MENU_IMAGE, {
       responseType: "arraybuffer",
-      timeout: 30000,
+      timeout: 15000,
       maxContentLength: 20 * 1024 * 1024,
       headers: {
         "User-Agent": "Mozilla/5.0"
       }
     });
 
-    const imageBuffer = Buffer.from(response.data);
+    imageBuffer = Buffer.from(response.data);
 
     if (!imageBuffer.length) {
       throw new Error("Empty image response");
     }
-
-    await sock.sendMessage(
-      from,
-      {
-        image: imageBuffer,
-        caption: text,
-        mimetype: "image/jpeg",
-        contextInfo
-      },
-      { quoted: m }
-    );
-
   } catch (error) {
-    console.error("[PRIME MD MENU IMAGE ERROR]", error.message);
+    console.error("[PRIME MENU DOWNLOAD ERROR]", error.message);
+  }
 
-    await sock.sendMessage(
+  // First attempt: image with newsletter forwarding
+  if (imageBuffer) {
+    try {
+      return await sock.sendMessage(
+        from,
+        {
+          image: imageBuffer,
+          caption: text,
+          mimetype: "image/jpeg",
+          contextInfo: NEWSLETTER_CONTEXT
+        },
+        { quoted: m }
+      );
+    } catch (error) {
+      console.error("[PRIME MENU FORWARDED IMAGE ERROR]", error.message);
+    }
+
+    // Second attempt: image without newsletter metadata
+    try {
+      return await sock.sendMessage(
+        from,
+        {
+          image: imageBuffer,
+          caption: text,
+          mimetype: "image/jpeg"
+        },
+        { quoted: m }
+      );
+    } catch (error) {
+      console.error("[PRIME MENU IMAGE ERROR]", error.message);
+    }
+  }
+
+  // Third attempt: text with newsletter forwarding
+  try {
+    return await sock.sendMessage(
       from,
       {
         text,
-        contextInfo
+        contextInfo: NEWSLETTER_CONTEXT
       },
       { quoted: m }
     );
+  } catch (error) {
+    console.error("[PRIME MENU FORWARDED TEXT ERROR]", error.message);
+  }
+
+  // Final attempt: normal text
+  try {
+    return await sock.sendMessage(
+      from,
+      { text },
+      { quoted: m }
+    );
+  } catch (error) {
+    console.error("[PRIME MENU TEXT ERROR]", error.message);
+
+    if (typeof reply === "function") {
+      try {
+        return await reply(text);
+      } catch (replyError) {
+        console.error("[PRIME MENU REPLY ERROR]", replyError.message);
+      }
+    }
   }
 }
+
+// ═══════════════════════════════════════
+// MENU DESIGN
+// ═══════════════════════════════════════
 
 function header(title, name = "User") {
   return `╭━━━〔 ∞ PRIME MD ∞ 〕━━━╮
@@ -91,6 +152,10 @@ ${commands}
 ╰━━━━━━━━━━━━━━━━━━━━`;
 }
 
+// ═══════════════════════════════════════
+// MENU COMMAND
+// ═══════════════════════════════════════
+
 module.exports = {
   name: "menu",
   aliases: ["help", "commands", "all", "list"],
@@ -99,44 +164,61 @@ module.exports = {
   ownerOnly: false,
 
   execute: async (a, b, c) => {
-    let sock, m, args, from, sender, reply, config;
+    try {
+      let sock, m, args, from, sender, reply, config;
 
-    if (a && a.sock) {
-      ({ sock, m, args = [], from, sender, reply, config } = a);
-    } else {
-      sock = a;
-      m = b;
-      const ctx = c || {};
-
-      args = ctx.args || [];
-      from = ctx.from || m?.chat || m?.from;
-      sender = ctx.sender || m?.sender;
-      reply = ctx.reply || m?.reply;
-      config = ctx.config;
-    }
-
-    if (!sock || !from) return;
-
-    if (typeof reply !== "function") {
-      reply = async (txt) =>
-        sock.sendMessage(
+      // Object-based and legacy command loader
+      if (a && a.sock) {
+        ({
+          sock,
+          m,
+          args = [],
           from,
-          { text: txt },
-          { quoted: m }
-        );
-    }
+          sender,
+          reply,
+          config
+        } = a);
+      } else {
+        sock = a;
+        m = b;
 
-    const sub = String(args[0] || "").toLowerCase();
+        const ctx = c || {};
 
-    const name = String(sender || "")
-      .split("@")[0]
-      .split(":")[0] || "User";
+        args = ctx.args || [];
+        from = ctx.from || m?.chat || m?.from;
+        sender = ctx.sender || m?.sender;
+        reply = ctx.reply || m?.reply;
+        config = ctx.config;
+      }
 
-    let menuText = "";
+      if (!sock || !from) {
+        console.error("[PRIME MENU] Missing socket or chat ID");
+        return;
+      }
 
-    // GROUP MENU
-    if (sub === "group") {
-      menuText = header("👥 GROUP COMMANDS", name) + `
+      if (typeof reply !== "function") {
+        reply = async (txt) =>
+          sock.sendMessage(
+            from,
+            { text: txt },
+            { quoted: m }
+          );
+      }
+
+      const sub = String(args[0] || "").toLowerCase();
+
+      const name = String(sender || "")
+        .split("@")[0]
+        .split(":")[0] || "User";
+
+      let menuText = "";
+
+      // ═══════════════════════════════════
+      // GROUP MENU
+      // ═══════════════════════════════════
+
+      if (sub === "group") {
+        menuText = header("👥 GROUP COMMANDS", name) + `
 
 ┃ ▸ .leave [confirm]
 ┃ ▸ .lock / .unlock
@@ -153,12 +235,15 @@ module.exports = {
 
 ` + footer();
 
-      return sendMenu(sock, from, m, reply, menuText);
-    }
+        return await sendMenu(sock, from, m, reply, menuText);
+      }
 
-    // MUTE MENU
-    if (sub === "mute") {
-      menuText = header("🔇 MUTE COMMANDS • 8", name) + `
+      // ═══════════════════════════════════
+      // MUTE MENU
+      // ═══════════════════════════════════
+
+      if (sub === "mute") {
+        menuText = header("🔇 MUTE COMMANDS • 8", name) + `
 
 ┃ ▸ .mute @user [10m]
 ┃ ▸ .unmute @user
@@ -171,12 +256,15 @@ module.exports = {
 
 ` + footer();
 
-      return sendMenu(sock, from, m, reply, menuText);
-    }
+        return await sendMenu(sock, from, m, reply, menuText);
+      }
 
-    // MEDIA MENU
-    if (sub === "media") {
-      menuText = header("🎬 MEDIA COMMANDS", name) + `
+      // ═══════════════════════════════════
+      // MEDIA MENU
+      // ═══════════════════════════════════
+
+      if (sub === "media") {
+        menuText = header("🎬 MEDIA COMMANDS", name) + `
 
 ${section("🎵 MEDIA • 20", `┃ ▸ .media yt / ytmp3 <link>
 ┃ ▸ .media tiktok <link>
@@ -215,12 +303,15 @@ ${section("😀 REACTION • 30", `┃ ▸ .reaction hug / pat / poke / highfive
 
 ` + footer();
 
-      return sendMenu(sock, from, m, reply, menuText);
-    }
+        return await sendMenu(sock, from, m, reply, menuText);
+      }
 
-    // TOOLS MENU
-    if (sub === "tools") {
-      menuText = header("🛠️ TOOLS COMMANDS • 30", name) + `
+      // ═══════════════════════════════════
+      // TOOLS MENU
+      // ═══════════════════════════════════
+
+      if (sub === "tools") {
+        menuText = header("🛠️ TOOLS COMMANDS • 30", name) + `
 
 ┃ ▸ .tools qr <text>
 ┃ ▸ .tools shorten <link>
@@ -239,12 +330,15 @@ ${section("😀 REACTION • 30", `┃ ▸ .reaction hug / pat / poke / highfive
 
 ` + footer();
 
-      return sendMenu(sock, from, m, reply, menuText);
-    }
+        return await sendMenu(sock, from, m, reply, menuText);
+      }
 
-    // OWNER MENU
-    if (sub === "owner") {
-      menuText = header("👑 OWNER COMMANDS", name) + `
+      // ═══════════════════════════════════
+      // OWNER MENU
+      // ═══════════════════════════════════
+
+      if (sub === "owner") {
+        menuText = header("👑 OWNER COMMANDS", name) + `
 
 ${section("⚙️ OWNER CONTROL", `┃ ▸ .owner help
 ┃ ▸ .owner restart / shutdown / ping / uptime
@@ -272,11 +366,14 @@ ${section("🔐 PRIVACY & ACCESS", `┃ ▸ .private
 
 ` + footer();
 
-      return sendMenu(sock, from, m, reply, menuText);
-    }
+        return await sendMenu(sock, from, m, reply, menuText);
+      }
 
-    // MAIN MENU
-    menuText = header("MAIN COMMAND CENTER", name) + `
+      // ═══════════════════════════════════
+      // MAIN MENU
+      // ═══════════════════════════════════
+
+      menuText = header("MAIN COMMAND CENTER", name) + `
 
 ${section("📋 NAVIGATION", `┃ ▸ .menu
 ┃ ▸ .menu group
@@ -373,6 +470,25 @@ ${section("👑 OWNER • 40+ & PRIVACY", `┃ ▸ .owner help
 
 ` + footer();
 
-    return sendMenu(sock, from, m, reply, menuText);
+      return await sendMenu(sock, from, m, reply, menuText);
+
+    } catch (error) {
+      console.error("[PRIME MENU EXECUTE ERROR]", error);
+
+      // Emergency response if menu execution fails
+      try {
+        const chat = from || m?.chat || m?.from;
+
+        if (sock && chat) {
+          await sock.sendMessage(
+            chat,
+            { text: "⚠️ PRIME MD menu error. Please try again." },
+            m ? { quoted: m } : {}
+          );
+        }
+      } catch (sendError) {
+        console.error("[PRIME MENU EMERGENCY ERROR]", sendError);
+      }
+    }
   }
 };
