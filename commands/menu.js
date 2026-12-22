@@ -5,8 +5,11 @@ const MENU_IMAGE = "https://files.catbox.moe/qmokfx.jpeg";
 const BOT_NAME = "PRIME MD";
 const FOOTER = "POWERED BY 𝐏Λ𝐑Λ𝐌Ξ𝐓Ξ𝐑";
 
+const NEWSLETTER_JID = "120363431113720328@newsletter";
+const NEWSLETTER_NAME = "PRIME MD";
+
 // ═══════════════════════════════════════
-// PRIME MD NEWSLETTER
+// NEWSLETTER CONTEXT
 // ═══════════════════════════════════════
 
 function getNewsletterContext() {
@@ -27,11 +30,14 @@ function getNewsletterContext() {
 // ═══════════════════════════════════════
 
 function getMenuDate() {
-  return new Date().toLocaleDateString("en-GB");
+  return new Date().toLocaleDateString("en-GB", {
+    timeZone: "Asia/Karachi"
+  });
 }
 
 function getMenuDay() {
   return new Date().toLocaleDateString("en-US", {
+    timeZone: "Asia/Karachi",
     weekday: "long"
   });
 }
@@ -59,11 +65,7 @@ async function downloadMenuImage() {
 
   let mimetype = "";
 
-  if (
-    buffer[0] === 0xff &&
-    buffer[1] === 0xd8 &&
-    buffer[2] === 0xff
-  ) {
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
     mimetype = "image/jpeg";
   } else if (
     buffer[0] === 0x89 &&
@@ -93,84 +95,53 @@ async function downloadMenuImage() {
 }
 
 // ═══════════════════════════════════════
-// MENU SENDER
+// MENU SENDER - TEXT FIRST, IMAGE OPTIONAL
 // ═══════════════════════════════════════
 
 async function sendMenu(sock, from, m, reply, text) {
-  const quoted = m ? { quoted: m } : {};
+  const quoted = m?.key ? { quoted: m } : {};
+  const contextInfo = getNewsletterContext();
 
-  let imageData = null;
-
+  // Send complete text first: image failure cannot block menu.
   try {
-    imageData = await downloadMenuImage();
-  } catch (error) {
-    console.error("[PRIME MENU IMAGE DOWNLOAD]", error.message);
-  }
-
-  // IMAGE WITH NEWSLETTER METADATA
-  if (imageData) {
-    try {
-      return await sock.sendMessage(
-        from,
-        {
-          image: imageData.buffer,
-          mimetype: imageData.mimetype,
-          caption: text,
-          contextInfo: getNewsletterContext()
-        },
-        quoted
-      );
-    } catch (error) {
-      console.error("[PRIME MENU IMAGE NEWSLETTER]", error.message);
-    }
-
-    // IMAGE FALLBACK
-    try {
-      return await sock.sendMessage(
-        from,
-        {
-          image: imageData.buffer,
-          mimetype: imageData.mimetype,
-          caption: text
-        },
-        quoted
-      );
-    } catch (error) {
-      console.error("[PRIME MENU IMAGE FALLBACK]", error.message);
-    }
-  }
-
-  // TEXT WITH NEWSLETTER METADATA
-  try {
-    return await sock.sendMessage(
+    await sock.sendMessage(
       from,
       {
         text,
-        contextInfo: getNewsletterContext()
+        contextInfo
       },
       quoted
     );
   } catch (error) {
-    console.error("[PRIME MENU TEXT NEWSLETTER]", error.message);
-  }
-
-  // NORMAL TEXT FALLBACK
-  try {
-    return await sock.sendMessage(
-      from,
-      { text },
-      quoted
-    );
-  } catch (error) {
-    console.error("[PRIME MENU TEXT SEND]", error.message);
+    console.error("[PRIME MENU TEXT]", error.message);
 
     if (typeof reply === "function") {
       try {
-        return await reply(text);
+        await reply(text);
       } catch (replyError) {
         console.error("[PRIME MENU REPLY]", replyError.message);
       }
+    } else {
+      return;
     }
+  }
+
+  // Image is optional and sent separately.
+  try {
+    const imageData = await downloadMenuImage();
+
+    await sock.sendMessage(
+      from,
+      {
+        image: imageData.buffer,
+        mimetype: imageData.mimetype,
+        caption: `⚡ ${BOT_NAME}\n📅 ${getMenuDate()}\n🗓️ ${getMenuDay()}\n\n${FOOTER}`,
+        contextInfo
+      },
+      quoted
+    );
+  } catch (error) {
+    console.error("[PRIME MENU IMAGE]", error.message);
   }
 }
 
@@ -492,6 +463,171 @@ module.exports = {
         reply = ctx.reply;
         args = Array.isArray(ctx.args) ? ctx.args : [];
       }
+
+      from =
+        from ||
+        m?.key?.remoteJid ||
+        m?.chat ||
+        m?.from;
+
+      sender =
+        sender ||
+        m?.key?.participant ||
+        m?.participant ||
+        m?.sender ||
+        m?.key?.remoteJid;
+
+      if (!sock || !from || typeof sock.sendMessage !== "function") {
+        console.error("[PRIME MENU] Invalid socket/chat context");
+        return;
+      }
+
+      if (typeof reply !== "function") {
+        reply = async text => {
+          return sock.sendMessage(
+            from,
+            { text },
+            m?.key ? { quoted: m } : {}
+          );
+        };
+      }
+
+      const sub = String(args[0] || "").toLowerCase();
+
+      const name = String(sender || "")
+        .split("@")[0]
+        .split(":")[0] || "User";
+
+      // React without blocking the menu.
+      reactToMenu(sock, from, m);
+
+      let menuText;
+
+      if (sub === "group") {
+        menuText =
+          header("👥 GROUP COMMANDS", name) +
+          `\n\n${GROUP}\n\n` +
+          footer();
+
+        return await sendMenu(sock, from, m, reply, menuText);
+      }
+
+      if (sub === "mute") {
+        menuText =
+          header("🔇 MUTE COMMANDS", name) +
+          `\n\n${MUTE}\n\n` +
+          footer();
+
+        return await sendMenu(sock, from, m, reply, menuText);
+      }
+
+      if (sub === "media") {
+        menuText =
+          header("🎬 MEDIA COMMANDS", name) +
+          `
+
+${section("🎵 MEDIA", MEDIA)}
+
+${section("😎 STICKER", STICKER)}
+
+${section("🎬 VIDEO", VIDEO)}
+
+${section("😀 REACTION", REACTION)}
+
+` + footer();
+
+        return await sendMenu(sock, from, m, reply, menuText);
+      }
+
+      if (sub === "tools") {
+        menuText =
+          header("🛠️ TOOLS COMMANDS", name) +
+          `\n\n${TOOLS}\n\n` +
+          footer();
+
+        return await sendMenu(sock, from, m, reply, menuText);
+      }
+
+      if (sub === "owner") {
+        menuText =
+          header("👑 OWNER COMMANDS", name) +
+          `
+
+${section("⚙️ OWNER CONTROL", OWNER)}
+
+${section("🔐 PRIVACY & ACCESS", PRIVACY)}
+
+` + footer();
+
+        return await sendMenu(sock, from, m, reply, menuText);
+      }
+
+      // MAIN MENU
+      menuText =
+        header("MAIN COMMAND CENTER", name) +
+
+        `
+
+${section("📋 NAVIGATION", `┃ ▸ .menu
+┃ ▸ .menu group
+┃ ▸ .menu mute
+┃ ▸ .menu media
+┃ ▸ .menu tools
+┃ ▸ .menu owner`)}
+
+${section("👥 GROUP", GROUP)}
+
+${section("🔇 MUTE", MUTE)}
+
+${section("🎬 MEDIA", MEDIA)}
+
+${section("😎 STICKER", STICKER)}
+
+${section("🎬 VIDEO", VIDEO)}
+
+${section("😀 REACTION", REACTION)}
+
+${section("🛠️ TOOLS", TOOLS)}
+
+${section("👑 OWNER & PRIVACY", `${OWNER}
+${PRIVACY}`)}
+
+╭━━〔 ⚡ BOT INFORMATION 〕━━╮
+┃
+┃  🤖 BOT: PRIME MD
+┃  📊 COMMAND COLLECTION
+┃  ⚠️ Use .menu <category>
+┃
+╰━━━━━━━━━━━━━━━━━━━━╯
+
+` + footer();
+
+      return await sendMenu(sock, from, m, reply, menuText);
+
+    } catch (error) {
+      console.error("[PRIME MENU EXECUTE ERROR]", error);
+
+      if (sock && from) {
+        try {
+          await sock.sendMessage(
+            from,
+            {
+              text: "⚠️ PRIME MD menu error: " +
+                (error.message || "Unknown error")
+            },
+            m?.key ? { quoted: m } : {}
+          );
+        } catch (sendError) {
+          console.error(
+            "[PRIME MENU EMERGENCY ERROR]",
+            sendError.message
+          );
+        }
+      }
+    }
+  }
+};
+     }
 
       from =
         from ||
