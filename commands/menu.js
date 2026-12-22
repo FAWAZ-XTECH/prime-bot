@@ -5,7 +5,20 @@ const MENU_IMAGE = "https://files.catbox.moe/qmokfx.jpeg";
 const BOT_NAME = "PRIME MD";
 const FOOTER = "POWERED BY 𝐏Λ𝐑Λ𝐌Ξ𝐓Ξ𝐑";
 
+// PRIME MD NEWSLETTER
+const NEWSLETTER_JID = "120363431113720328@newsletter";
+const NEWSLETTER_NAME = "PRIME MD";
+
 async function sendMenu(sock, from, m, reply, text) {
+  const contextInfo = {
+    forwardedNewsletterMessageInfo: {
+      newsletterJid: 120363431113720328@newsletter,
+      newsletterName: PRIMEXMD,
+      serverMessageId: -1,
+      contentType: "UPDATE"
+    }
+  };
+
   try {
     const response = await axios.get(MENU_IMAGE, {
       responseType: "arraybuffer",
@@ -27,7 +40,8 @@ async function sendMenu(sock, from, m, reply, text) {
       {
         image: imageBuffer,
         caption: text,
-        mimetype: "image/jpeg"
+        mimetype: "image/jpeg",
+        contextInfo
       },
       { quoted: m }
     );
@@ -35,8 +49,14 @@ async function sendMenu(sock, from, m, reply, text) {
   } catch (error) {
     console.error("[PRIME MD MENU IMAGE ERROR]", error.message);
 
-    // Text fallback if image fails
-    await reply(text);
+    await sock.sendMessage(
+      from,
+      {
+        text,
+        contextInfo
+      },
+      { quoted: m }
+    );
   }
 }
 
@@ -81,7 +101,6 @@ module.exports = {
   execute: async (a, b, c) => {
     let sock, m, args, from, sender, reply, config;
 
-    // Object-based and legacy command loader
     if (a && a.sock) {
       ({ sock, m, args = [], from, sender, reply, config } = a);
     } else {
