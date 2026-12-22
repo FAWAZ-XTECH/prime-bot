@@ -1,3 +1,4 @@
+
 module.exports = {
   name: "ping",
   aliases: ["p", "speed"],
@@ -5,37 +6,68 @@ module.exports = {
   category: "General",
   ownerOnly: false,
 
-  execute: async ({ m, from, sender, number, isOwner, config, reply }) => {
+  execute: async ({ sock, m, from, sender, number, isOwner, config, reply }) => {
     const start = Date.now();
-    const sent = await reply("🏓 Pinging...");
+    const sent = await reply("⏳ Initializing system diagnostics...");
+
     const speed = Date.now() - start;
-    const msgSpeed = Date.now() - (m.messageTimestamp * 1000);
+    const timestamp = Number(m?.messageTimestamp || 0);
+    const msgSpeed = timestamp
+      ? Math.max(0, Date.now() - timestamp * 1000)
+      : 0;
 
-    const txt = `┏━━━━━━━━━━━━━━━━━❍
-┃ 🏓 *PONG!*
-┃ 🔥 *FIRE!*
-┃
-┗━━━━━━━━━━━━━━━━━❍
-┃✧ *PRIME X MD*
-┃ ╼⟡   Speed: ${speed}ms
-┗━━━━━━━━━━━━━━━━━❍
-┃ ╼⟡ Message Speed: ${msgSpeed}ms
-┃ ├╼⟡ Session Owner: ${number}
-┃ ├╼⟡ You: @${sender.replace(/[^0-9]/g, "")}
-┃ ├╼⟡ Owner: ${isOwner ? "YES ✅" : "NO ❌"}
-┃ ├╼⟡ Mode: ${config.mode.toUpperCase()}
-┃ ├╼⟡ Prefix: ${config.prefix}
-┃ ├╼⟡ Status: ONLINE ✅
-┗━━━━━━━━━━━━━━━━━❍`;
+    const user = String(sender || "").replace(/[^0-9]/g, "");
+    const mode = String(config?.mode || "PUBLIC").toUpperCase();
+    const prefix = config?.prefix || ".";
 
-    // Edit not supported in Baileys easily, send new message with mentions
-    // Delete the pinging message and send real one
+    const performance =
+      speed < 100 ? "ULTRA FAST ⚡" :
+      speed < 300 ? "EXCELLENT 🚀" :
+      speed < 700 ? "STABLE 🟢" : "SLOW 🟠";
+
+    const txt =
+`          ∞  P R I M E
+
+    ┌─[ SYSTEM DIAGNOSTICS ]─┐
+    │
+    │  STATUS      : ONLINE
+    │  CORE        : PRIME MD
+    │  RESPONSE    : ${speed} ms
+    │  PERFORMANCE : ${performance}
+    │
+    └───────────────────────┘
+
+    ◈ NETWORK ANALYSIS
+    ├─ Message Delay : ${msgSpeed} ms
+    ├─ Connection    : ACTIVE
+    └─ Engine        : BAILEYS
+
+    ◈ SESSION IDENTITY
+    ├─ Operator      : ${number || "UNKNOWN"}
+    ├─ User          : @${user || "UNKNOWN"}
+    ├─ Authorization : ${isOwner ? "ROOT ACCESS" : "USER ACCESS"}
+    └─ Mode          : ${mode}
+
+    ◈ CONFIGURATION
+    ├─ Prefix        : ${prefix}
+    └─ System        : OPERATIONAL
+
+    ═══════════════════════
+       P R I M E   X   M D
+       POWERED BY PARAMETER
+    ═══════════════════════`;
+
     try {
-      const { sock } = arguments[0] || {};
       if (sock && sent?.key) {
         await sock.sendMessage(from, { delete: sent.key });
       }
     } catch {}
-    return reply(txt);
+
+    return sock
+      ? sock.sendMessage(from, {
+          text: txt,
+          mentions: user ? [`${user}@s.whatsapp.net`] : []
+        }, { quoted: m })
+      : reply(txt);
   }
 };
