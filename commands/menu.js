@@ -8,7 +8,7 @@ const FOOTER = "POWERED BY 𝐏Λ𝐑Λ𝐌Ξ𝐓Ξ𝐑";
 // PRIME MD NEWSLETTER
 // ═══════════════════════════════════════
 
-const NEWSLETTER_JID = "120363431113720328@newsletter";
+const NEWSLETTER_JID = "120363431113720328@newsletterjid";
 const NEWSLETTER_NAME = "PRIME MD";
 
 function getNewsletterContext() {
@@ -16,8 +16,8 @@ function getNewsletterContext() {
     isForwarded: true,
     forwardingScore: 1,
     forwardedNewsletterMessageInfo: {
-      newsletterJid: NEWSLETTER_JID,
-      newsletterName: NEWSLETTER_NAME,
+      newsletterJid: 120363431113720328@newsletterjid,
+      newsletterName: PRIMEXMD,
       serverMessageId: -1,
       contentType: "UPDATE"
     }
