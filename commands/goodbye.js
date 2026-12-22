@@ -1,159 +1,294 @@
-// Commands/goodbye.js - .goodbye on = send goodbye when person leave - Works with loader
+
+// Commands/goodbye.js
+// PRIME MD - Auto Goodbye System
+// Developer: PARAMETER
+
 const axios = require("axios");
 const fs = require("fs");
 const path = require("path");
-function digits(v) { return String(v || "").split(":")[0].replace(/\D/g, ""); }
 
-const DB = path.join("./database", "goodbye.json");
-const GOODBYE_VIDEO = "https://files.catbox.moe/qmokfx.jpeg";
+const DB = path.join(process.cwd(), "database", "goodbye.json");
+const GOODBYE_IMAGE = "https://files.catbox.moe/qmokfx.jpeg";
 
-function loadDB() { try { if (fs.existsSync(DB)) return JSON.parse(fs.readFileSync(DB, "utf8")); } catch {} return {}; }
-function saveDB(d) { fs.mkdirSync("./database", { recursive: true }); fs.writeFileSync(DB, JSON.stringify(d, null, 2)); }
-function isOn(chat) { return loadDB()[chat] === true; }
+const attachedSockets = new WeakSet();
 
-function getAllParticipantIds(p) {
-  const ids = new Set();
-  const add = (v) => { const d = digits(v); if (d) ids.add(d); };
-  add(p.id); add(p.lid); add(p.phoneNumber); add(p.jid); add(p.pn);
-  if (p.id) add(String(p.id).split(":")[0].split("@")[0]);
-  if (p.lid) add(String(p.lid).split(":")[0].split("@")[0]);
-  return ids;
+function digits(v) {
+  return String(v || "").split(":")[0].replace(/\D/g, "");
 }
-function getAllSenderIds(m, sender) {
-  const ids = new Set();
-  const add = (v) => { const d = digits(v); if (d) ids.add(d); };
-  add(sender); add(m?.sender); add(m?.key?.participant); add(m?.key?.participantAlt);
-  return ids;
+
+function loadDB() {
+  try {
+    if (fs.existsSync(DB)) {
+      return JSON.parse(fs.readFileSync(DB, "utf8"));
+    }
+  } catch (e) {
+    console.log("[GOODBYE DB ERROR]", e.message);
+  }
+  return {};
+}
+
+function saveDB(data) {
+  fs.mkdirSync(path.dirname(DB), { recursive: true });
+  fs.writeFileSync(DB, JSON.stringify(data, null, 2));
+}
+
+function isOn(chat) {
+  return loadDB()[chat] === true;
+}
+
+function getParticipantJid(participant) {
+  if (typeof participant === "string") return participant;
+
+  return (
+    participant?.id ||
+    participant?.jid ||
+    participant?.phoneNumber ||
+    participant?.lid ||
+    null
+  );
 }
 
 async function sendGoodbye(sock, chat, jid) {
   try {
-    let groupName = "Group", members = "?";
-    try { const metadata = await sock.groupMetadata(chat); groupName = metadata.subject || "Group"; members = metadata.participants.length; } catch {}
+    if (!jid) return;
+
     const user = digits(jid);
-    // ✅ FIX: Person don comot, e no go dey for participants again - use jid directly, no look for am for list
-    const userJid = jid.includes("@") ? jid : user + "@s.whatsapp.net";
-    const caption =
-`╭───〔 🌙 *G O O D B Y E* 〕───╮\n` +
-`│\n` +
-`│  👋  *@${user} left...*\n` +
-`│\n` +
-`│  ✦ ──── ✦ ──── ✦\n` +
-`│\n` +
-`│  🏠  *${groupName}*\n` +
-`│  👥  *Members now:* ${members}\n` +
-`│  💔  *We go miss you...*\n` +
-`│\n` +
-`│  ✦ ──── ✦ ──── ✦\n` +
-`│\n` +
-`│  🕊️  *Goodbye, take care...*\n` +
-`│  ✨  *Door still open for you.*\n` +
-`│\n` +
-`╰───〔 👋 *SEE YOU AGAIN* 〕───╯`;
+    if (!user) return;
+
+    const userJid = jid.includes("@")
+      ? jid
+      : `${user}@s.whatsapp.net`;
+
+    let groupName = "Group";
+    let members = "?";
+
     try {
-      const r = await axios.get(GOODBYE_VIDEO, { responseType: "arraybuffer", timeout: 20000, headers: { "User-Agent": "Mozilla/5.0" } });
-      await sock.sendMessage(chat, { video: Buffer.from(r.data), caption, mentions: [userJid], gifPlayback: true, mimetype: "video/mp4" });
-    } catch {
-      await sock.sendMessage(chat, { text: caption, mentions: [userJid] });
+      const metadata = await sock.groupMetadata(chat);
+      groupName = metadata.subject || "Group";
+      members = metadata.participants?.length ?? "?";
+    } catch {}
+
+    const caption =
+`╭━━━〔 ∞ PRIME MD 〕━━━╮
+┃
+┃   🌙 *MEMBER LEFT*
+┃
+┃   👤 @${user}
+┃   👋 Goodbye, take care!
+┃
+┣━━━━━━━━━━━━━━━━━━
+┃
+┃   ◈ GROUP INFORMATION
+┃
+┃   🏠 *${groupName}*
+┃   👥 *Members:* ${members}
+┃
+┣━━━━━━━━━━━━━━━━━━
+┃
+┃   💫 We hope to see you again.
+┃   🚪 The door is always open!
+┃
+╰━━━〔 SEE YOU AGAIN 〕━━━╯
+
+       ∞ *POWERED BY PARAMETER*`;
+
+    try {
+      const response = await axios.get(GOODBYE_IMAGE, {
+        responseType: "arraybuffer",
+        timeout: 20000,
+        headers: { "User-Agent": "Mozilla/5.0" }
+      });
+
+      await sock.sendMessage(chat, {
+        image: Buffer.from(response.data),
+        caption,
+        mentions: [userJid],
+        mimetype: "image/jpeg"
+      });
+    } catch (imageError) {
+      console.log("[GOODBYE IMAGE ERROR]", imageError.message);
+
+      await sock.sendMessage(chat, {
+        text: caption,
+        mentions: [userJid]
+      });
     }
-    console.log(`[BYE SENT] @${user} in ${groupName}`);
-  } catch (e) { console.log("[GOODBYE ERROR]", e.message); }
+
+    console.log(`[GOODBYE SENT] @${user} in ${groupName}`);
+  } catch (e) {
+    console.log("[GOODBYE ERROR]", e.message);
+  }
 }
 
 async function onGroupUpdate(sock, update) {
   try {
-    if (!update || !update.participants) return;
-    // ✅ FIX: Baileys fit send "remove" / "REMOVE" / "leave"
+    if (!update?.id || !Array.isArray(update.participants)) return;
+
     const action = String(update.action || "").toLowerCase();
-    if (action !== "remove" && action !== "leave") return;
+
+    if (!["remove", "leave"].includes(action)) return;
+
     const chat = update.id;
-    if (!chat || !chat.endsWith("@g.us")) return;
-    if (!isOn(chat)) { console.log(`[BYE SKIP] ${chat} - OFF, run .goodbye on`); return; }
-    for (const jid of update.participants) {
-      if (digits(jid) === digits(sock.user?.id) || digits(jid) === digits(sock.user?.lid)) continue;
-      await new Promise(r => setTimeout(r, 800));
+
+    if (!chat.endsWith("@g.us")) return;
+
+    if (!isOn(chat)) {
+      console.log(`[GOODBYE SKIP] ${chat} - OFF`);
+      return;
+    }
+
+    for (const participant of update.participants) {
+      const jid = getParticipantJid(participant);
+      if (!jid) continue;
+
+      const userDigits = digits(jid);
+      const botDigits = digits(sock.user?.id);
+      const botLidDigits = digits(sock.user?.lid);
+
+      if (
+        userDigits &&
+        (userDigits === botDigits || userDigits === botLidDigits)
+      ) continue;
+
+      await new Promise(resolve => setTimeout(resolve, 800));
       await sendGoodbye(sock, chat, jid);
     }
-  } catch (e) { console.log("[BYE EV]", e.message); }
+  } catch (e) {
+    console.log("[GOODBYE EVENT ERROR]", e.message);
+  }
 }
 
-// ✅ LOADER GO CALL THIS AUTO - no manual line
+// Attach once for every WhatsApp socket/session
 function attach(sock) {
-  if (!sock || !sock.ev) return;
-  if (sock._goodbyeAttached) return;
-  sock._goodbyeAttached = true;
-  sock.ev.on("group-participants.update", (update) => onGroupUpdate(sock, update));
+  if (!sock?.ev) return;
+
+  if (attachedSockets.has(sock)) return;
+
+  attachedSockets.add(sock);
+
+  sock.ev.on("group-participants.update", update => {
+    onGroupUpdate(sock, update);
+  });
+
   console.log("[GOODBYE] Listener attached ✅");
 }
 
 module.exports = {
   name: "goodbye",
   aliases: ["bye", "left"],
-  desc: "Goodbye when person leave - .goodbye on/off",
+  desc: "Send goodbye when a member leaves",
   category: "Group",
   ownerOnly: false,
-  attachEngine: attach, // <-- loader dey call this
+
+  attachEngine: attach,
   attach,
   onGroupUpdate,
 
-  // ✅ BACKUP: Loader wey call onMessage go attach am too + stub backup
-  onMessage: async ({ sock, m, from }) => {
+  execute: async (a, b, c) => {
+    let sock, m, args, from, sender, reply, isOwner;
+
+    if (a && a.sock) {
+      ({ sock, m, args = [], from, sender, reply, isOwner } = a);
+    } else {
+      sock = a;
+      m = b;
+      const ctx = c || {};
+
+      args = ctx.args || [];
+      from = ctx.from || m?.chat || m?.from;
+      sender = ctx.sender || m?.sender;
+      reply = ctx.reply || m?.reply;
+      isOwner = ctx.isOwner;
+    }
+
+    if (!reply) {
+      reply = async text =>
+        sock.sendMessage(from, { text }, { quoted: m });
+    }
+
+    const chat = from;
+
+    if (!chat?.endsWith("@g.us")) {
+      return reply("❌ Groups only. Use .goodbye on inside a group.");
+    }
+
+    let isAdmin = false;
+
     try {
-      attach(sock);
-      if (m && from && String(from).endsWith("@g.us")) {
-        const stub = m.messageStubType;
-        // Stub 28 = REMOVE, 32 = LEAVE
-        if (stub === 28 || stub === 32 || stub === "GROUP_PARTICIPANT_REMOVE" || stub === "GROUP_PARTICIPANT_LEAVE") {
-          if (!isOn(from)) return;
-          const params = m.messageStubParameters || [];
-          for (const jid of params) {
-            if (digits(jid) === digits(sock.user?.id)) continue;
-            await sendGoodbye(sock, from, jid);
+      const metadata = await sock.groupMetadata(chat);
+      const senderId = digits(sender || m?.sender);
+
+      for (const participant of metadata.participants || []) {
+        if (
+          participant.admin === "admin" ||
+          participant.admin === "superadmin"
+        ) {
+          const ids = [
+            participant.id,
+            participant.lid,
+            participant.phoneNumber
+          ].map(digits);
+
+          if (ids.includes(senderId)) {
+            isAdmin = true;
+            break;
           }
         }
       }
     } catch {}
-  },
 
-  execute: async (a, b, c) => {
-    let sock, m, args, from, sender, reply, isOwner;
-    if (a && a.sock) { ({ sock, m, args = [], from, sender, reply, isOwner } = a); }
-    else { sock = a; m = b; const ctx = c || {}; args = ctx.args || []; from = ctx.from || m?.chat || m?.from; sender = ctx.sender || m?.sender; reply = ctx.reply || m?.reply; isOwner = ctx.isOwner; }
-    if (!reply) reply = async (txt) => await sock.sendMessage(from, { text: txt }, { quoted: m });
-    const chat = from;
-    if (!chat || !chat.endsWith("@g.us")) return reply("❌ Groups only. Go group, type .goodbye on");
+    const isBotOwner =
+      Boolean(isOwner || m?.isOwner || m?.key?.fromMe);
 
-    let isAdmin = false;
-    try {
-      const meta = await sock.groupMetadata(chat);
-      const ids = getAllSenderIds(m, sender);
-      for (const p of meta.participants) {
-        if (p.admin === "admin" || p.admin === "superadmin") {
-          const pIds = getAllParticipantIds(p);
-          for (const id of ids) if (pIds.has(id)) isAdmin = true;
-        }
-      }
-    } catch {}
-    const isBotOwner = isOwner || m?.isOwner || m?.key?.fromMe;
-    if (!isAdmin && !isBotOwner) return reply("⛔ Only group admins fit turn goodbye on/off.");
+    if (!isAdmin && !isBotOwner) {
+      return reply("⛔ Only group admins can control goodbye.");
+    }
 
-    const sub = (args[0] || "status").toLowerCase();
+    const sub = String(args[0] || "status").toLowerCase();
     const db = loadDB();
 
     if (sub === "on") {
-      db[chat] = true; saveDB(db); attach(sock);
-      await sendGoodbye(sock, chat, sender);
-      return reply("✅ *GOODBYE ON*\n\nPerson comot → bot go send goodbye video + message.\nTest goodbye don send above 👆");
+      db[chat] = true;
+      saveDB(db);
+      attach(sock);
+
+      return reply(
+        "✅ *GOODBYE ENABLED*\n\nWhen a member leaves, PRIME MD will send a goodbye message."
+      );
     }
+
     if (sub === "off") {
-      db[chat] = false; saveDB(db);
-      return reply("❌ *GOODBYE OFF*");
+      db[chat] = false;
+      saveDB(db);
+
+      return reply("❌ *GOODBYE DISABLED*");
     }
+
     if (sub === "test") {
-      if (!isOn(chat)) return reply("❌ Goodbye OFF. Run .goodbye on first.");
+      if (!isOn(chat)) {
+        return reply("❌ Goodbye is OFF. Use .goodbye on first.");
+      }
+
       await sendGoodbye(sock, chat, sender);
-      return reply("✅ Test goodbye sent!");
+
+      return reply("✅ Goodbye test sent!");
     }
-    return reply(`👋 *GOODBYE*\n\nStatus: ${isOn(chat) ? "ON ✅" : "OFF ❌"}\n\n.goodbye on - Turn ON\n.goodbye off - Turn OFF\n.goodbye test - Test am`);
+
+    return reply(
+`╭━━━〔 ∞ GOODBYE SETTINGS 〕━━━╮
+
+◈ Status: ${isOn(chat) ? "ON ✅" : "OFF ❌"}
+
+.goodbye on
+Enable goodbye messages.
+
+.goodbye off
+Disable goodbye messages.
+
+.goodbye test
+Send a test message.
+
+╰━━━〔 POWERED BY PARAMETER 〕━━━╯`
+    );
   }
 };
