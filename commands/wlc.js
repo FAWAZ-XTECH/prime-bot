@@ -4,7 +4,7 @@ const fs = require("fs");
 const path = require("path");
 
 const DB = path.join(process.cwd(), "database", "welcome.json");
-const WELCOME_VIDEO = "https://files.catbox.moe/qmokfx.jpeg";
+const WELCOME_IMAGE = "https://files.catbox.moe/qmokfx.jpeg";
 
 const attachedSockets = new WeakSet();
 
@@ -46,7 +46,7 @@ function getParticipant(participants, jid) {
       p.phoneNumber,
       p.jid,
       p.pn
-    ];
+    ].filter(Boolean);
 
     return ids.some(id =>
       normalizeJid(id) === normalizeJid(jid) ||
@@ -58,53 +58,82 @@ function getParticipant(participants, jid) {
 async function sendWelcome(sock, chat, jid) {
   try {
     const metadata = await sock.groupMetadata(chat);
-    const participant = getParticipant(metadata.participants || [], jid);
+    const participant = getParticipant(
+      metadata.participants || [],
+      jid
+    );
 
     const userJid = participant?.id || jid;
     const user = digits(userJid);
 
     if (!user) {
       console.log("[WLC] Could not identify joining member.");
-      return;
+      return false;
     }
 
     const groupName = metadata.subject || "Group";
     const members = metadata.participants.length;
 
-    const caption =
-`╭───〔 🎉 *W E L C O M E* 〕───╮
-│
-│ 👋 *@${user} joined...*
-│
-│ ✦ ──── ✦ ──── ✦
-│
-│ 🏠 *${groupName}*
-│ 👥 *Members now:* ${members}
-│ 🎉 *Welcome to the family...*
-│
-│ ✦ ──── ✦ ──── ✦
-│
-│ 📖 *Read group rules & enjoy!*
-│ ✨ *Make yourself at home.*
-│
-╰───〔 🎉 *WELCOME TO THE GROUP* 〕───╯`;
 
+const caption =
+`╭━━━〔 ∞ PRIME MD 〕━━━╮
+┃
+┃   ✨ *NEW MEMBER DETECTED*
+┃
+┃   👤 @${user}
+┃   🎉 Welcome aboard!
+┃
+┣━━━━━━━━━━━━━━━━━━
+┃
+┃   ◈ GROUP INFORMATION
+┃
+┃   🏠 *${groupName}*
+┃   👥 *Members:* ${members}
+┃   🤖 *Powered by PRIME MD*
+┃
+┣━━━━━━━━━━━━━━━━━━
+┃
+┃   📌 GET STARTED
+┃
+┃   ▸ Introduce yourself
+┃   ▸ Read the group rules
+┃   ▸ Respect everyone
+┃
+┃   🚀 Enjoy your stay!
+┃
+╰━━━〔 WELCOME TO THE FAMILY 〕━━━╯
+
+       ∞ *POWERED BY PARAMETER*`;
+    
+
+    // Download and send actual JPEG image
     try {
-      const response = await axios.get(WELCOME_VIDEO, {
+      const response = await axios.get(WELCOME_IMAGE, {
         responseType: "arraybuffer",
-        timeout: 20000,
-        headers: { "User-Agent": "Mozilla/5.0" }
+        timeout: 30000,
+        maxContentLength: 20 * 1024 * 1024,
+        headers: {
+          "User-Agent": "Mozilla/5.0"
+        }
       });
+
+      const imageBuffer = Buffer.from(response.data);
+
+      if (!imageBuffer.length) {
+        throw new Error("Empty image");
+      }
 
       await sock.sendMessage(chat, {
-        video: Buffer.from(response.data),
+        image: imageBuffer,
         caption,
         mentions: [userJid],
-        gifPlayback: true,
-        mimetype: "video/mp4"
+        mimetype: "image/jpeg"
       });
-    } catch (error) {
-      console.log("[WLC VIDEO] Video unavailable, sending text.");
+
+    } catch (imageError) {
+      console.log("[WLC IMAGE ERROR]", imageError.message);
+
+      // Text fallback
       await sock.sendMessage(chat, {
         text: caption,
         mentions: [userJid]
@@ -112,15 +141,19 @@ async function sendWelcome(sock, chat, jid) {
     }
 
     console.log(`[WLC SENT] @${user} in ${groupName}`);
+    return true;
+
   } catch (error) {
-    console.log("[WLC ERROR]", error.message);
+    console.log("[WLC SEND ERROR]", error.message);
+    return false;
   }
 }
 
-// Automatic group join listener
+// Automatic participant update handler
 async function onGroupUpdate(sock, update) {
   try {
-    if (!update || !update.id || !Array.isArray(update.participants)) {
+    if (!update || !update.id ||
+        !Array.isArray(update.participants)) {
       return;
     }
 
@@ -128,45 +161,53 @@ async function onGroupUpdate(sock, update) {
     const action = String(update.action || "").toLowerCase();
 
     if (!chat.endsWith("@g.us")) return;
+
+    // Only new members
     if (action !== "add" && action !== "join") return;
 
     if (!isOn(chat)) {
-      console.log(`[WLC SKIP] Welcome OFF in ${chat}`);
+      console.log(`[WLC SKIP] Welcome OFF: ${chat}`);
       return;
     }
 
     for (const jid of update.participants) {
       if (!jid) continue;
 
-      // Ignore the bot itself.
+      // Ignore bot joining itself
       const botIds = [
         sock.user?.id,
         sock.user?.lid
       ].filter(Boolean);
 
-      if (botIds.some(id =>
+      const isBot = botIds.some(id =>
         normalizeJid(id) === normalizeJid(jid)
-      )) continue;
+      );
 
-      await new Promise(resolve => setTimeout(resolve, 800));
+      if (isBot) continue;
 
+      await new Promise(resolve => setTimeout(resolve, 1000));
+
+      // Recheck setting before sending
       if (!isOn(chat)) break;
 
       await sendWelcome(sock, chat, jid);
     }
+
   } catch (error) {
     console.log("[WLC EVENT ERROR]", error.message);
   }
 }
 
-// Attach once for each bot socket/session.
+// Attach listener once per socket
 function attach(sock) {
   if (!sock?.ev || attachedSockets.has(sock)) return;
 
   attachedSockets.add(sock);
 
   sock.ev.on("group-participants.update", update => {
-    onGroupUpdate(sock, update);
+    onGroupUpdate(sock, update).catch(error => {
+      console.log("[WLC LISTENER ERROR]", error.message);
+    });
   });
 
   console.log("[WELCOME] Automatic listener attached ✅");
@@ -191,12 +232,18 @@ module.exports = {
     reply,
     isOwner
   }) => {
-    if (!reply) {
+    if (!sock || !from) return;
+
+    if (typeof reply !== "function") {
       reply = text =>
-        sock.sendMessage(from, { text }, { quoted: m });
+        sock.sendMessage(
+          from,
+          { text },
+          { quoted: m }
+        );
     }
 
-    if (!from?.endsWith("@g.us")) {
+    if (!from.endsWith("@g.us")) {
       return reply("❌ This command only works in groups.");
     }
 
@@ -204,7 +251,7 @@ module.exports = {
 
     try {
       metadata = await sock.groupMetadata(from);
-    } catch {
+    } catch (error) {
       return reply("❌ Cannot retrieve group information.");
     }
 
@@ -220,12 +267,18 @@ module.exports = {
         return false;
       }
 
-      return senderIds.some(id =>
-        normalizeJid(id) === normalizeJid(p.id) ||
-        (digits(id) && digits(id) === digits(p.id)) ||
-        (p.lid && normalizeJid(id) === normalizeJid(p.lid)) ||
-        (p.phoneNumber && digits(id) === digits(p.phoneNumber))
-      );
+      return senderIds.some(id => {
+        const participantIds = [
+          p.id,
+          p.lid,
+          p.phoneNumber
+        ].filter(Boolean);
+
+        return participantIds.some(pid =>
+          normalizeJid(id) === normalizeJid(pid) ||
+          (digits(id) && digits(id) === digits(pid))
+        );
+      });
     });
 
     const botOwner = Boolean(
@@ -233,7 +286,9 @@ module.exports = {
     );
 
     if (!admin && !botOwner) {
-      return reply("⛔ Only group admins can change welcome settings.");
+      return reply(
+        "⛔ Only group admins can change welcome settings."
+      );
     }
 
     const sub = String(args[0] || "status").toLowerCase();
@@ -242,12 +297,15 @@ module.exports = {
     if (sub === "on") {
       db[from] = true;
       saveDB(db);
+
+      // Also attach listener immediately
       attach(sock);
 
       return reply(
         "✅ *WELCOME ACTIVATED*\n\n" +
-        "New member joins → automatic welcome video + message.\n\n" +
-        "👋 The bot will welcome the next person who joins."
+        "🎉 Automatic welcome is ON.\n" +
+        "🖼️ New members will receive a welcome image and message.\n\n" +
+        "⚡ Listener attached successfully."
       );
     }
 
@@ -255,16 +313,33 @@ module.exports = {
       db[from] = false;
       saveDB(db);
 
-      return reply("❌ *WELCOME DEACTIVATED*\n\nAutomatic welcome messages are now OFF.");
+      return reply(
+        "❌ *WELCOME DEACTIVATED*\n\n" +
+        "Automatic welcome messages are now OFF."
+      );
     }
 
     if (sub === "test") {
       if (!isOn(from)) {
-        return reply("❌ Welcome is OFF. Use .welcome on first.");
+        return reply(
+          "❌ Welcome is OFF.\nUse .welcome on first."
+        );
       }
 
-      await sendWelcome(sock, from, sender);
-      return reply("✅ Welcome test sent.");
+      const testJid = sender || m?.sender ||
+        m?.key?.participant;
+
+      if (!testJid) {
+        return reply("❌ Could not identify your number.");
+      }
+
+      const sent = await sendWelcome(sock, from, testJid);
+
+      return reply(
+        sent
+          ? "✅ Welcome test sent successfully."
+          : "❌ Welcome test failed. Check terminal logs."
+      );
     }
 
     return reply(
