@@ -27,7 +27,7 @@ module.exports = {
     const sent = await sock.sendMessage(from, { text: "𖣓 Pong - *...*" }, { quoted: m });
     const ms = Date.now() - start;
 
-    const text = `𖣓 Pong - *${ms}ms* 🚀`;
+    const text = ` Pong - *${ms}ms* 🚀`;
 
     try {
       await sock.sendMessage(from, { text, edit: sent?.key }, { quoted: m });
